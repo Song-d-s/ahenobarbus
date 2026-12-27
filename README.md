@@ -2,10 +2,10 @@
 
 # ahenobarbus
 
-**A load balancer for AI agents on your Mac.**
+**A load balancer for AI agents, for Mac and Windows.**
 
-Several Claude Code or Codex agents, and your Mac lags, freezes or runs hot?<br>
-This small command-line tool makes them share, and keeps your Mac smooth for you.
+Several Claude Code or Codex agents, and your computer lags, freezes or runs hot?<br>
+This small command-line tool makes them share. Complete on Mac, early on Windows.
 
 [![CI](https://github.com/farilyaz/ahenobarbus/actions/workflows/ci.yml/badge.svg)](https://github.com/farilyaz/ahenobarbus/actions/workflows/ci.yml)
 [![Latest version](https://img.shields.io/github/v/release/farilyaz/ahenobarbus?label=version&color=lightgrey)](https://github.com/farilyaz/ahenobarbus/releases/latest)
@@ -17,6 +17,8 @@ This small command-line tool makes them share, and keeps your Mac smooth for you
 
 ## Install
 
+**Mac**
+
 ```sh
 curl -fsSL https://aheno.xyz/install.sh | sh
 ```
@@ -27,25 +29,39 @@ One 0.3 MB download and one question. Or with Homebrew:
 brew install farilyaz/tap/aheno && aheno setup
 ```
 
-Then forget about it. It works in the background, starts at login, and uses less than 1% of one core. No account, no admin password, no kernel extension. It only goes online when you run `aheno update`, and `aheno uninstall` turns everything off.
+Then forget about it: it works in the background, starts at login, and uses less than 1% of one core. No account, no admin password, no kernel extension. It only goes online when you run `aheno update`, and `aheno uninstall` turns everything off.
 
-On Windows only `aheno run` works so far: [commands take turns](docs/details.md#windows-experimental), but nothing is cooled, slowed or paused.
+**Windows** (experimental, needs [Rust](https://rustup.rs))
+
+```powershell
+cargo install --locked --git https://github.com/farilyaz/ahenobarbus
+aheno run cargo test
+```
+
+| | Mac | Windows |
+| --- | :---: | :---: |
+| Heavy commands take turns, with `aheno run` | ✓ | ✓ |
+| Agents' commands take turns by themselves | ✓ | not yet |
+| Works in the background against heat, full memory and lag | ✓ | not yet |
+| `aheno check`, the live dashboard and the log | ✓ | not yet |
+
+[More about Windows](docs/details.md#windows-experimental). Want to help? [These parts are open](https://github.com/farilyaz/ahenobarbus/issues?q=is%3Aissue+is%3Aopen+label%3Awindows).
 
 ## What it does
 
-Every agent starts its own builds, tests and scripts, and none of them knows about the others. ahenobarbus does, and takes the gentlest step that helps:
+This is all of it, as it works on a Mac today. Every agent starts its own builds, tests and scripts, and none of them knows about the others. ahenobarbus does, and takes the gentlest step that helps:
 
 | | When | What happens |
 | --- | --- | --- |
-| **Full&nbsp;speed** | Your Mac is fine | Nothing. Jobs may use all of the CPU |
+| **Full&nbsp;speed** | Your computer is fine | Nothing. Jobs may use all of the CPU |
 | **Wait** | Enough heavy jobs are running | The next build or test of Claude Code, Codex or Cursor waits for its turn |
-| **Slow&nbsp;down** | It gets hot, memory gets tight, or your apps need room | Agents' jobs move to the slower, cooler cores, usually the newest first. On a hot Mac, jobs that still heat it, such as training on the graphics chip, rest for a few seconds in between |
+| **Slow&nbsp;down** | It gets hot, memory gets tight, or your apps need room | Agents' jobs move to the slower, cooler cores, usually the newest first. If it stays hot, jobs that still heat it, such as training on the graphics chip, rest for a few seconds in between |
 | **Pause** | Urgent: memory is almost gone, for example | The newest jobs stop for a moment, then continue where they were |
 
 - **Nothing is ever killed.** Jobs get their full speed back when the trouble is over.
 - **You come first.** The app you are using gets the fast cores, and agents get them back when you leave.
-- **It is fair.** When several agents fill your Mac, the greedy one gives way, not the small one.
-- **It is quiet.** You only get a notification when your Mac needs you, such as when storage is almost full.
+- **It is fair.** When several agents fill your computer, the greedy one gives way, not the small one.
+- **It is quiet.** You only get a notification when it really needs you, such as when storage is almost full.
 - **It lets go.** If ahenobarbus itself crashes, a small helper gives every job its full speed back.
 
 ## For agents
@@ -78,10 +94,10 @@ Your Mac then asks you for one click, because only a person should turn this on.
 
 ## Commands
 
-You need none of these day to day.
+On a Mac you need none of these day to day. On Windows only `aheno run` works so far.
 
 ```sh
-aheno              # how your Mac is doing, live
+aheno              # how your computer is doing, live
 aheno log          # what it did, and why. --today sums it up
 aheno check        # for agents: is there room, and what is going on?
 aheno run <cmd>    # run something heavy when it is its turn

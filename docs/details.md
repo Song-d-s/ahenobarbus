@@ -2,6 +2,8 @@
 
 The short version is in the [README](../README.md). Every setting is in `aheno help options`.
 
+This page describes the Mac version, which does all of it. On Windows, commands can [take turns](#windows-experimental) so far, and nothing else.
+
 ## When it steps in
 
 On a small Mac, macOS can report a memory "warning" while everything feels fine, so that warning alone is ignored. ahenobarbus waits for a real sign:
@@ -165,18 +167,18 @@ The hook can wait for jobs aheno already tracks. The process tracker recognizes 
 
 ## Windows (experimental)
 
-You can queue commands by hand. From a checkout with Rust installed, run:
+You can queue commands by hand. With [Rust](https://rustup.rs) installed, run:
 
 ```powershell
-cargo build --release --locked
-.\target\release\aheno.exe run cargo test
+cargo install --locked --git https://github.com/farilyaz/ahenobarbus
+aheno run cargo test
 ```
 
 Start another build the same way in a second terminal and it waits until the first exits.
 To let two run at once, use `run --slots 2` in both terminals. Give the program name
 directly (for example, `npm.cmd` for an npm script). The queue works only while
 the wrapper is running. There is no background guard, automatic agent setup or
-memory check on Windows. Everything else on this page is about macOS.
+memory check on Windows.
 
 ## Pausing a job yourself
 
@@ -212,7 +214,7 @@ aheno install --no-notify     # stay silent
 - An agent may give up on a command that is held back past the agent's own time limit.
 - It cannot help when apps outside its reach, such as a browser, use all the memory.
 - It recognizes Claude Code, Codex, Cursor's CLI, Gemini CLI, OpenCode, Aider, Goose and Amp by process name. An agent that runs under another name is missed.
-- macOS only for now, except for `aheno run` on [Windows](#windows-experimental).
+- On Windows only [`aheno run`](#windows-experimental) works so far. There is no Linux version.
 
 ## Develop
 

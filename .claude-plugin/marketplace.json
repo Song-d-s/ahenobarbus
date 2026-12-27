@@ -1,6 +1,6 @@
 {
   "name": "ahenobarbus",
-  "description": "A load balancer for AI agents on your Mac",
+  "description": "A load balancer for AI agents, for Mac and Windows",
   "owner": { "name": "farilyaz" },
   "plugins": [
     {

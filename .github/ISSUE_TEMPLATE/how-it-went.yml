@@ -1,10 +1,10 @@
 name: How it went
-description: You tried aheno. Did your Mac get smoother?
+description: You tried aheno. Did your computer get smoother?
 title: "How it went: "
 body:
   - type: textarea
     attributes:
-      label: How does your Mac feel now, compared to before?
+      label: How does your computer feel now, compared to before?
       description: Also if it did not help, or got in your way.
     validations:
       required: true
