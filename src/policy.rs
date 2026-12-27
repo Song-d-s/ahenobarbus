@@ -138,8 +138,14 @@ impl Heat {
     const SOON: u32 = 900;
     const LEAST: f32 = 0.25;
 
-    pub fn new() -> Self {
-        Self { work: 1.0, hold: Self::SHORT, left: 0, gap: 0, warm: 0, mild: 0, free: Self::SOON }
+    /// `hold`: what the guard before this one had learned a moment ago.
+    pub fn new(hold: Option<u32>) -> Self {
+        let free = if hold.is_some() { 0 } else { Self::SOON };
+        let hold = hold.unwrap_or(Self::SHORT).clamp(Self::SHORT, Self::LONG);
+        Self { work: 1.0, hold, left: 0, gap: 0, warm: 0, mild: 0, free }
+    }
+    pub fn hold(&self) -> u32 {
+        self.hold
     }
     /// Once per second.
     pub fn see(&mut self, thermal: u64) {
@@ -169,9 +175,9 @@ impl Heat {
         self.warm += 1;
         self.mild = if thermal >= 2 { 0 } else { self.mild + 1 };
     }
-    /// Slowed jobs stay slowed. Some Macs are always warm, so not for good.
+    /// Slowed jobs stay slowed, for as long as the Mac is warm.
     pub fn cooling(&self) -> bool {
-        self.gap > 0 || (self.left > 0 && self.mild < 600)
+        self.gap > 0 || self.left > 0
     }
     /// What to do on a Mac that is cool again.
     pub fn state(&self) -> Option<State> {
@@ -186,7 +192,8 @@ impl Heat {
     }
     /// Which part of the time a job may work. The slower cores cool the others well already.
     pub fn work(&self, graphics: bool) -> f32 {
-        match (self.cooling(), graphics) {
+        // Some Macs are always warm. If half an hour of rests did not help, more will not either.
+        match (self.cooling() && self.mild < 1800, graphics) {
             (false, _) => 1.0,
             (true, true) => self.work,
             (true, false) => (self.work * 2.0).clamp(0.5, 1.0),
@@ -582,7 +589,8 @@ pub fn decide(state: State, jobs: &[Job], max_pause: Duration) -> Action {
             .filter(|j| {
                 j.hungry
                     && !j.local
-                    && !j.young
+                    // On a warm Mac many short ones in a row heat like a long one.
+                    && (!j.young || (j.behind && state.cause == Cause::Heat))
                     // It continued a moment ago. On the slower cores it still goes on.
                     && (!j.grace || hot || (j.behind && state.cause != Cause::Memory))
                     && !j.restored
@@ -733,7 +741,7 @@ mod tests {
     }
     #[test]
     fn a_mac_that_was_warm_stays_cool() {
-        let mut h = Heat::new();
+        let mut h = Heat::new(None);
         let see = |h: &mut Heat, thermal, n| (0..n).for_each(|_| h.see(thermal));
         see(&mut h, 0, 100);
         assert_eq!((h.state(), h.work(true)), (None, 1.0), "nothing to do on a cool Mac");
@@ -774,17 +782,28 @@ mod tests {
         assert_eq!(decide(warm, &[cooling(job(1, None)), cooling(slowed(2))], MAX), Action::Slow(id(1)));
         assert_eq!(decide(warm, &[cooling(slowed(1)), cooling(slowed(2))], MAX), Action::Wait);
         // Always warm is normal for some Macs.
-        let mut h = Heat::new();
-        (0..599).for_each(|_| h.see(1));
-        assert!(h.cooling());
+        let mut h = Heat::new(None);
+        (0..1799).for_each(|_| h.see(1));
+        assert!(h.cooling() && h.work(true) < 1.0);
         (0..2).for_each(|_| h.see(1));
-        assert!(!h.cooling());
+        assert!(h.cooling() && h.work(true) == 1.0, "the slower cores are still right, but rests changed nothing");
         h.see(2);
-        assert!(h.cooling());
+        assert!(h.work(true) < 1.0);
+        // One short command after the other.
+        let quick = Job { young: true, ..job(3, None) };
+        assert_eq!(decide(warm, &[cooling(slowed(1)), cooling(quick)], MAX), Action::Slow(id(3)));
+    }
+    #[test]
+    fn an_update_does_not_forget_how_long_to_stay_cool() {
+        let mut h = Heat::new(Some(480));
+        assert!(!h.cooling());
+        h.see(1);
+        assert_eq!(h.hold(), 960);
+        assert_eq!(Heat::new(Some(7)).hold(), 60);
     }
     #[test]
     fn what_heats_on_rests_in_between() {
-        let mut h = Heat::new();
+        let mut h = Heat::new(None);
         h.see(1);
         assert!(h.work(true) < 1.0 && h.work(false) == 1.0, "slower cores do not help the graphics chip");
         (0..60).for_each(|_| h.see(2));

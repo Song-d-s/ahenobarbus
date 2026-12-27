@@ -300,6 +300,18 @@ fn the_biggest_job_rests_while_memory_heats_the_mac() {
     assert!(!lab.paused(1) && !lab.paused(2));
 }
 
+/// Whoever reads the log should learn who it is, also when that is no job of an agent.
+#[test]
+fn a_mac_that_stays_warm_says_who_uses_the_most() {
+    let mut lab = Lab::new("culprit", 26);
+    lab.guard(true);
+    lab.set("1 80 0 1 30 99999 10 0 999");
+    let log = || fs::read_to_string(lab.dir.join("history.log")).unwrap_or_default();
+    wait_for("a name", || log().contains("still warm after 2 minutes. "));
+    assert!(log().contains("uses the most CPU, "), "{}", log());
+    assert_eq!(fs::read_to_string(lab.dir.join("hold")).unwrap(), "60");
+}
+
 /// Slower cores do nothing about a job that works on the graphics chip.
 #[test]
 fn a_job_on_the_graphics_chip_rests_in_between_while_the_mac_is_hot() {

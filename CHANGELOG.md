@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Jobs stay slowed for as long as the Mac is warm. Before, aheno gave up after ten minutes and gave them full speed, which could overheat a Mac that was only warm
+- Many short commands in a row are slowed on a warm Mac too. Each one was too young to be noticed
+- When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent
+- An update no longer forgets how long jobs have to stay slowed to keep this Mac cool
+
 ## 0.4.4
 
 In short: a Mac that runs jobs for hours stays much cooler, and aheno counts working agents correctly. To get it: `aheno update`, or `brew upgrade aheno`.

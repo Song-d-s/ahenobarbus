@@ -304,6 +304,25 @@ fn busiest_app(table: &Table, before: &HashMap<Id, u64>) -> Option<String> {
     used.into_iter().filter(|(_, ns)| *ns > 0).max_by_key(|(_, ns)| *ns).map(|(app, _)| agents::nice_name(app).into())
 }
 
+/// The program that used the most CPU since `before`, and how many percent of a core that is.
+/// Short commands count together, by their name.
+fn busiest_program(table: &Table, before: &HashMap<Id, u64>, time: Duration) -> Option<(String, u64)> {
+    let mut used: HashMap<&str, u64> = HashMap::new();
+    for p in table.values() {
+        let was = before.get(&p.id).copied().unwrap_or(if age(p.id.start) <= time { 0 } else { p.cpu_ns });
+        *used.entry(&p.name).or_default() += p.cpu_ns.saturating_sub(was);
+    }
+    let (name, ns) = used.into_iter().max_by_key(|(name, ns)| (*ns, std::cmp::Reverse(*name)))?;
+    Some((name.into(), ns * 100 / (time.as_nanos() as u64).max(1)))
+}
+
+/// How long jobs have to stay slowed on this Mac, if that was learned a moment ago.
+fn hold() -> Option<u32> {
+    let file = crate::home().join("hold");
+    let fresh = std::fs::metadata(&file).ok()?.modified().ok()?.elapsed().ok()? < Duration::from_secs(1800);
+    std::fs::read_to_string(file).ok().filter(|_| fresh)?.trim().parse().ok()
+}
+
 fn cpu_times(table: &Table) -> HashMap<Id, u64> {
     table.values().map(|p| (p.id, p.cpu_ns)).collect()
 }
@@ -462,8 +481,10 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
     // The oldest job moves only if moving the others was not enough.
     let mut others_moved = Instant::now();
     let mut told_stuck: Option<Instant> = None;
-    let (mut heat, mut heaters) = (policy::Heat::new(), Heaters::default());
-    let (began, mut rested) = (Instant::now(), Every::default());
+    let (mut heat, mut heaters) = (policy::Heat::new(hold()), Heaters::default());
+    // Who uses the most while it stays warm: since when, and what everything had used by then.
+    let (mut warm_since, mut warm_mark) = (None::<Instant>, None::<(Instant, HashMap<Id, u64>)>);
+    let (began, mut rested, mut held_on) = (Instant::now(), Every::default(), Every::default());
     let mut late = Duration::ZERO;
     let mut strict = false;
     let mut last_health = None;
@@ -570,6 +591,22 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
         };
 
         let table = agents::processes();
+        if vitals.thermal == 0 {
+            (warm_since, warm_mark) = (None, None);
+        } else {
+            let warm_for = warm_since.get_or_insert_with(Instant::now).elapsed();
+            match &warm_mark {
+                None if warm_for >= tick * 60 => warm_mark = Some((Instant::now(), cpu_times(&table))),
+                Some((at, before)) if warm_for >= tick * 120 && !before.is_empty() => {
+                    if let Some((name, percent)) = busiest_program(&table, before, at.elapsed()) {
+                        say(&format!("still warm after 2 minutes. {name} uses the most CPU, {percent}% of a core"));
+                    }
+                    // Once per warm spell.
+                    warm_mark = Some((Instant::now(), HashMap::new()));
+                }
+                _ => {}
+            }
+        }
         if late >= FREEZE && !testing {
             warnings.freezes.push(Instant::now());
         }
@@ -674,7 +711,9 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
             if theirs.contains_key(&w.id) || stopped {
                 continue;
             }
-            let used = cpu.get(&w.id).map_or(0, |before| w.cpu_ns.saturating_sub(*before));
+            // All that a new one used, it used just now.
+            let new = if age(w.id.start) <= tick * 2 { 0 } else { w.cpu_ns };
+            let used = w.cpu_ns.saturating_sub(cpu.get(&w.id).copied().unwrap_or(new));
             now_cpu.insert(w.id, w.cpu_ns);
             let percent = used * 100 / elapsed;
             percents.insert(w.id, percent);
@@ -755,7 +794,11 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
             let moved = mac::swapped();
             churn = swapping.state(mac::swap_speed(swapped, moved, since));
             swapped = moved;
+            let held_for = heat.hold();
             heat.see(vitals.thermal);
+            if vitals.thermal > 0 && (heat.hold() != held_for || held_on.due(tick * 300)) {
+                let _ = std::fs::write(crate::home().join("hold"), heat.hold().to_string());
+            }
             if budget.see(fast, vitals.thermal) {
                 let _ = std::fs::write(crate::home().join("budget"), format!("{}", budget.limit));
                 say(&format!("learned: long jobs may keep the fast cores {:.0}% busy on this Mac", budget.limit));
