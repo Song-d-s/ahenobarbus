@@ -13,6 +13,12 @@ git fetch -q origin main
 grep -q "\"version\": \"$version\"" .claude-plugin/marketplace.json || stop ".claude-plugin/marketplace.json has another version"
 cargo test --locked
 scripts/package.sh
+# GitHub builds the program for Windows, once all of its tests pass for exactly this version.
+run=$(gh run list --repo farilyaz/ahenobarbus --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')
+[ -n "$run" ] || stop "GitHub has not tested this version"
+gh run watch "$run" --repo farilyaz/ahenobarbus --exit-status --interval 15 >/dev/null || stop "GitHub's tests failed"
+gh run download "$run" --repo farilyaz/ahenobarbus --name windows --dir dist
+(cd dist && tr -d '\r' <aheno-windows-x86_64.exe.sha256 | shasum -a 256 -c -) || stop "the program for Windows is damaged"
 
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
@@ -21,16 +27,16 @@ AHENO_FROM="file://$temp" AHENO_DIR="$temp/bin" sh install.sh </dev/null | cat
 [ "$("$temp/bin/aheno" --version)" = "aheno $version" ] || stop "the installed program has another version"
 
 awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md >"$temp/notes.md"
-gh release create "v$version" dist/*.tar.xz dist/*.sha256 install.sh \
+gh release create "v$version" dist/*.tar.xz dist/*.exe dist/*.sha256 install.sh install.ps1 \
     --repo farilyaz/ahenobarbus --target "$(git rev-parse HEAD)" --title "v$version" --notes-file "$temp/notes.md"
 # The website hands out the same files, which is faster. Its repository is next to this one.
 site=${AHENO_SITE:-../site}
 if [ -d "$site/dl" ]; then
     git -C "$site" pull -q --ff-only
-    cp dist/*.tar.xz dist/*.sha256 "$site/dl/"
-    cp install.sh "$site/install.sh"
-    git -C "$site" add dl install.sh
-    git -C "$site" commit -qm "aheno $version" -- dl install.sh
+    cp dist/*.tar.xz dist/*.exe dist/*.sha256 "$site/dl/"
+    cp install.sh install.ps1 "$site/"
+    git -C "$site" add dl install.sh install.ps1
+    git -C "$site" commit -qm "aheno $version" -- dl install.sh install.ps1
     git -C "$site" push -q
 fi
 echo "Next, copy dist/aheno.rb to Formula/ in farilyaz/homebrew-tap."

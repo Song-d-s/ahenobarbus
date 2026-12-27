@@ -40,3 +40,27 @@ jobs:
       - uses: actions/checkout@v5
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # What people download. It brings the C runtime along, as not every computer has it.
+      - run: cargo build --release --locked
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - name: Pack it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/aheno.exe dist/aheno-windows-x86_64.exe
+          $sum = (Get-FileHash dist/aheno-windows-x86_64.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist/aheno-windows-x86_64.exe.sha256 "$sum  aheno-windows-x86_64.exe"
+          Get-ChildItem dist
+      # In the PowerShell that comes with Windows, and the newer one.
+      - name: Try the installer in Windows PowerShell
+        shell: powershell
+        run: ./tests/install.ps1
+      - name: Try the installer in PowerShell
+        shell: pwsh
+        run: ./tests/install.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist
+          if-no-files-found: error

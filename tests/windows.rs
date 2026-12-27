@@ -49,3 +49,51 @@ fn reports_bad_options_and_missing_programs() {
     assert_eq!(status(&["run", "--slots", "many"]), Some(2));
     assert_eq!(status(&["run", "no-such-aheno-program.exe"]), Some(127));
 }
+
+#[test]
+fn check_answers_agents_and_a_job_waits_for_memory() {
+    let dir = std::env::temp_dir().join(format!("aheno memory {}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let free = dir.join("free");
+    let set = |percent: &str| fs::write(&free, percent).unwrap();
+    let aheno = |args: &[&str]| {
+        let mut c = Command::new(BIN);
+        c.env("AHENO_HOME", &dir).env("AHENO_TEST_FREE", &free).env_remove("AHENO_JOB").args(args);
+        c
+    };
+    for (percent, word, code) in [("80", "go", 0), ("20", "careful", 0), ("10", "wait", 75), ("?", "careful", 0)] {
+        set(percent);
+        let out = aheno(&["check"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.starts_with(&format!("{word}: ")) && text.contains("handling: "), "{text}");
+        assert_eq!(out.status.code(), Some(code));
+        let out = aheno(&["check", "--json"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.starts_with(&format!("{{\"answer\":\"{word}\"")) && text.trim_end().ends_with('}'), "{text}");
+        assert_eq!(out.status.code(), Some(code));
+    }
+
+    set("10");
+    let mut job = aheno(&["run", "cmd.exe", "/d", "/c", "exit 7"]).stderr(Stdio::piped()).spawn().unwrap();
+    let mut notice = String::new();
+    BufReader::new(job.stderr.take().unwrap()).read_line(&mut notice).unwrap();
+    assert!(notice.contains("out of memory"), "{notice}");
+    assert!(job.try_wait().unwrap().is_none());
+    // Not in between, when the file is empty for a moment.
+    fs::write(dir.join("more"), "60").unwrap();
+    fs::rename(dir.join("more"), &free).unwrap();
+    assert_eq!(job.wait().unwrap().code(), Some(7));
+    // Nobody waits forever.
+    set("10");
+    assert_eq!(aheno(&["run", "--max-wait", "0", "cmd.exe", "/d", "/c", "exit 8"]).status().unwrap().code(), Some(8));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// What Windows really says.
+#[test]
+fn the_real_memory_is_a_percentage() {
+    let out = Command::new(BIN).args(["check", "--json"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let free = text.split("\"memory_free_percent\":").nth(1).and_then(|t| t.split(',').next()).unwrap();
+    assert!((1..=100).contains(&free.parse::<u32>().unwrap()), "{text}");
+}

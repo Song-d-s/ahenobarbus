@@ -1,6 +1,6 @@
-//! `aheno run` on Windows: heavy commands take turns. A turn is a file opened
-//! without sharing, so Windows frees it even if we crash. Nothing here watches
-//! memory or slows other jobs.
+//! `aheno run` and `aheno check` on Windows: heavy commands take turns, and wait while
+//! memory is short. A turn is a file opened without sharing, so Windows frees it even if
+//! we crash. Nothing here slows other jobs or looks at heat.
 use std::{
     env,
     ffi::OsString,
@@ -10,25 +10,45 @@ use std::{
     path::PathBuf,
     process::{exit, Command},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const HELP: &str = "
   aheno run [options] <command>        run a heavy command when it is its turn
     --slots <n>              heavy jobs allowed at once (default: 1)
-    --max-wait <seconds>     accepted, but does nothing: memory is not checked on Windows yet
+    --max-wait <seconds>     longest wait for memory to recover (default: 60)
+  aheno check [--json]       for agents: is there room for heavy work?
+                             the exit code is 0 to go ahead, 75 to wait
   aheno help                 this text
   aheno version              the version
 
   Example: aheno run --slots 2 cargo test
-  On Windows only these commands work. Jobs take turns, but nothing is slowed or paused.
+  On Windows only these commands work. Jobs take turns and wait for memory, but
+  nothing is slowed or paused, and nobody looks at the heat.
 
 ";
 
 const ERROR_SHARING_VIOLATION: i32 = 32;
 
+/// Percent of memory free. The same limits as on a Mac.
+const TOO_LITTLE: u32 = 15;
+const TIGHT: u32 = 25;
+/// "Try again later" in the list of standard exit codes.
+const WAIT_CODE: i32 = 75;
+
+/// MEMORYSTATUSEX
+#[repr(C)]
+#[derive(Default)]
+struct Memory {
+    size: u32,
+    percent_used: u32,
+    /// Total and free, of the memory, the page file and our own address space, and one unused.
+    bytes: [u64; 7],
+}
+
 #[link(name = "kernel32")]
 extern "system" {
+    fn GlobalMemoryStatusEx(memory: *mut Memory) -> i32;
     fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
 }
 
@@ -36,6 +56,47 @@ extern "system" {
 /// keep its turn and to pass on its exit code.
 unsafe extern "system" fn leave_to_child(event: u32) -> i32 {
     (event <= 1) as i32
+}
+
+/// Percent of memory free, or nothing if Windows does not say.
+fn free_percent() -> Option<u32> {
+    // Only a debug build lets a test make this up.
+    if let Some(made_up) = env::var("AHENO_TEST_FREE").ok().filter(|_| cfg!(debug_assertions)) {
+        return fs::read_to_string(made_up).ok()?.trim().parse().ok();
+    }
+    let mut m = Memory { size: std::mem::size_of::<Memory>() as u32, ..Memory::default() };
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then(|| 100 - m.percent_used.min(100))
+}
+
+/// The answer for agents, the reason, what to do, and the exit code.
+fn answer(free: Option<u32>) -> (&'static str, &'static str, &'static str, i32) {
+    let careful = "Start one heavy job at a time, with: aheno run <command>";
+    match free {
+        None => ("careful", "Windows did not say how much memory is free", careful, 0),
+        Some(n) if n <= TOO_LITTLE => {
+            ("wait", "memory is running out", "Do something light, and check again in a minute.", WAIT_CODE)
+        }
+        Some(n) if n < TIGHT => ("careful", "memory is getting tight", careful, 0),
+        Some(_) => ("go", "there is enough memory", "Start heavy work with: aheno run <command>", 0),
+    }
+}
+
+/// The same fields as on a Mac. Nothing in them needs escaping.
+fn check(json: bool) -> i32 {
+    let free = free_percent();
+    let (word, reason, advice, code) = answer(free);
+    let handling = "Nothing: on Windows nothing runs in the background yet. aheno run waits for its turn and for memory.";
+    if json {
+        let free = free.map_or("null".into(), |n| n.to_string());
+        println!(
+            r#"{{"answer":"{word}","reason":"{reason}","advice":"{advice}","handling":"{handling}","memory_free_percent":{free},"heat":"not measured","guard":"off","mode":"safe","held_back":[],"biggest_apps":[]}}"#
+        );
+    } else {
+        println!("{word}: {reason}. {advice}");
+        println!("handling: {handling}");
+        println!("not measured on Windows: heat");
+    }
+    code
 }
 
 fn fail(msg: &str) -> ! {
@@ -69,7 +130,7 @@ fn free_slot(slots: usize) -> io::Result<Option<File>> {
 }
 
 /// Stands in line until it is this job's turn. It ends when the file is closed.
-fn turn(slots: usize) -> io::Result<File> {
+fn turn(slots: usize, max_wait: Duration) -> io::Result<File> {
     let mut told = false;
     let mut wait = |why: &str| {
         if !told {
@@ -84,20 +145,26 @@ fn turn(slots: usize) -> io::Result<File> {
             None => wait("other jobs are ahead"),
         }
     };
-    loop {
+    let turn = loop {
         match free_slot(slots)? {
-            Some(f) => return Ok(f),
+            Some(f) => break f,
             None => wait(&format!("{slots} heavy job(s) already running")),
         }
+    };
+    // It keeps its place in the line meanwhile, so the others do not all start at once.
+    let since = Instant::now();
+    while since.elapsed() < max_wait && free_percent().is_some_and(|n| n <= TOO_LITTLE) {
+        wait("this computer is almost out of memory");
     }
+    Ok(turn)
 }
 
-fn run(slots: usize, cmd: &[OsString]) -> io::Result<i32> {
+fn run(slots: usize, max_wait: Duration, cmd: &[OsString]) -> io::Result<i32> {
     // A job inside a job already has a turn. Waiting again would deadlock.
     let _turn = match env::var_os("AHENO_JOB") {
         Some(_) => None,
         // Without a place to write nobody can take turns. The command matters more.
-        None => turn(slots).map_err(|e| eprintln!("aheno: not waiting for a turn: {}: {e}", home().display())).ok(),
+        None => turn(slots, max_wait).map_err(|e| eprintln!("aheno: not waiting for a turn: {}: {e}", home().display())).ok(),
     };
     unsafe { SetConsoleCtrlHandler(Some(leave_to_child), 1) };
     let mut child = match Command::new(&cmd[0]).args(&cmd[1..]).env("AHENO_JOB", "1").spawn() {
@@ -110,9 +177,10 @@ fn run(slots: usize, cmd: &[OsString]) -> io::Result<i32> {
     Ok(child.wait()?.code().unwrap_or(1))
 }
 
-/// Takes the options of `run` from the front; returns the slots and the command.
-fn options(mut a: &[OsString]) -> (usize, &[OsString]) {
-    let mut slots = 1;
+/// Takes the options of `run` from the front; returns the slots, the longest wait for memory
+/// and the command.
+fn options(mut a: &[OsString]) -> (usize, Duration, &[OsString]) {
+    let (mut slots, mut max_wait) = (1, 60);
     while let Some(flag) = a.first().map(|f| f.to_string_lossy()).filter(|f| f.starts_with("--")) {
         if flag == "--" {
             a = &a[1..];
@@ -124,10 +192,12 @@ fn options(mut a: &[OsString]) -> (usize, &[OsString]) {
         let Some(n) = a.get(1).and_then(|v| v.to_str()?.parse::<u64>().ok()) else { fail(&format!("{flag} needs a number")) };
         if flag == "--slots" {
             slots = usize::try_from(n.max(1)).unwrap_or_else(|_| fail("--slots is too large"));
+        } else {
+            max_wait = n;
         }
         a = &a[2..];
     }
-    (slots, a)
+    (slots, Duration::from_secs(max_wait), a)
 }
 
 pub fn main() {
@@ -135,20 +205,23 @@ pub fn main() {
     let words: Vec<_> = a.iter().map(|w| w.to_string_lossy()).collect();
     let words: Vec<&str> = words.iter().map(|w| w.as_ref()).collect();
     match words[..] {
-        [] | ["help" | "--help" | "-h"] | ["help", "run"] | ["run", "--help" | "-h", ..] => print!("{HELP}"),
+        [] | ["help" | "--help" | "-h"] | ["help", "run" | "check"] | ["run", "--help" | "-h", ..] => print!("{HELP}"),
         ["version" | "--version" | "-V"] => println!("aheno {}", env!("CARGO_PKG_VERSION")),
         ["version" | "--version" | "-V", extra, ..] => {
             fail(&format!("version takes nothing after it, but got {extra}. Try: aheno help"))
         }
+        ["check"] => exit(check(false)),
+        ["check", "--json"] => exit(check(true)),
+        ["check", other, ..] => fail(&format!("check does not know {other}. Try: aheno help")),
         ["run", ..] => {
-            let (slots, cmd) = options(&a[1..]);
+            let (slots, max_wait, cmd) = options(&a[1..]);
             if cmd.is_empty() {
                 fail("run needs a command, for example: aheno run --slots 2 cargo test");
             }
-            exit(run(slots, cmd).unwrap_or_else(|e| fail(&e.to_string())))
+            exit(run(slots, max_wait, cmd).unwrap_or_else(|e| fail(&e.to_string())))
         }
         ["help" | "--help" | "-h", other, ..] | [other, ..] => {
-            fail(&format!("{other} is not supported on Windows. Only aheno run is. Try: aheno help"))
+            fail(&format!("{other} is not supported on Windows. Only aheno run and aheno check are. Try: aheno help"))
         }
     }
 }
