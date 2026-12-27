@@ -553,7 +553,7 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
         // Once is chance.
         let lags = lagged.len() >= 2;
         if !strict {
-            now = policy::slow_first(now, lags);
+            now = policy::heat_first(policy::slow_first(now, lags), vitals.thermal);
         }
         if last_health != Some(now.why) {
             let line = format!("{} ({}% of memory free)", now.why, vitals.free_pct);
@@ -570,12 +570,11 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
             let checks = if now.cause == Cause::Cpu { 3 } else { SETTLE };
             settled_at = settled_at.max(Instant::now() + tick * checks);
         }
-        // Before it gets warm, or while it is only that.
-        let prevent = now.health == Health::Calm || (now.health == Health::Strained && now.cause == Cause::Heat);
         let load = budget.state(!t.slowed.is_empty());
         let stay = heat.state().filter(|_| now.health == Health::Calm);
-        let load = load.filter(|l| l.cause == Cause::Load).or(stay).or(load).filter(|_| !strict && prevent);
-        let yours = share.filter(|_| !strict && now.health != Health::Danger);
+        let load = load.filter(|l| l.cause == Cause::Load).or(stay).or(load).filter(|_| !strict && now.health == Health::Calm);
+        // Heat slows all of them anyway, and what is milder must not hide it.
+        let yours = share.filter(|_| !strict && now.health != Health::Danger && now.cause != Cause::Heat);
         let evenly = even.filter(|_| !strict && now.health == Health::Calm);
         let state = if now.health == Health::Calm && crowded && over_cap {
             State { health: Health::Strained, cause: Cause::Crowd, why: "too many agents at once" }

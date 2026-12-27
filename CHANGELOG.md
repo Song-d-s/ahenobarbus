@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A warm Mac slows all heavy jobs at once. When one job was slowed already, or memory was tight, aheno could miss the others, and they went on at full speed until the Mac was too hot
 - Jobs stay slowed for as long as the Mac is warm. Before, aheno gave up after ten minutes and gave them full speed, which could overheat a Mac that was only warm
 - Many short commands in a row are slowed on a warm Mac too. Each one was too young to be noticed
 - When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent

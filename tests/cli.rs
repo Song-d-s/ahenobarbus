@@ -312,6 +312,22 @@ fn a_mac_that_stays_warm_says_who_uses_the_most() {
     assert_eq!(fs::read_to_string(lab.dir.join("hold")).unwrap(), "60");
 }
 
+/// While some jobs are slowed, staying cool or tight memory is a milder reason. Neither may
+/// hide the heat, or the others go on at full speed until the Mac is too hot.
+#[test]
+fn a_milder_reason_never_hides_the_heat() {
+    // The fast cores are half busy; and then the disk is a bit busy as well.
+    for (n, vitals) in [(27, "1 80 0 1 60 99999 50 0 999"), (28, "1 80 0 1 60 99999 50 60 1")] {
+        let mut lab = Lab::new(&format!("hidden{n}"), n);
+        lab.guard(true);
+        // Long enough for the average to be in between, with one job slowed.
+        lab.set("1 80 0 0 60 99999 50 0 999");
+        sleep(Duration::from_millis(1500));
+        lab.set(vitals);
+        wait_for("both to slow", || lab.slowed(1) && lab.slowed(2));
+    }
+}
+
 /// Slower cores do nothing about a job that works on the graphics chip.
 #[test]
 fn a_job_on_the_graphics_chip_rests_in_between_while_the_mac_is_hot() {

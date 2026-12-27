@@ -63,6 +63,7 @@ const CRITICAL: &str = "memory pressure is critical";
 const RUNNING_OUT: &str = "memory is running out";
 const KEEPS_SWAPPING: &str = "the Mac keeps moving memory to the disk";
 const SWAP_GROWS: &str = "swap is growing fast";
+const GETTING_WARM: State = State { health: Health::Strained, cause: Cause::Heat, why: "getting warm" };
 
 pub fn assess(v: Vitals, swap_growth: u64, pause_below: i32) -> State {
     let s = |health, cause, why| State { health, cause, why };
@@ -77,7 +78,7 @@ pub fn assess(v: Vitals, swap_growth: u64, pause_below: i32) -> State {
     } else if v.thermal >= 2 {
         s(Health::Danger, Cause::Heat, "the Mac is overheating")
     } else if v.thermal >= 1 {
-        s(Health::Strained, Cause::Heat, "getting warm")
+        GETTING_WARM
     } else if v.free_pct < pause_below + 10 || swap_growth >= FAST_SWAP / 3 {
         s(Health::Strained, Cause::Memory, "memory is getting tight")
     } else if v.disk_mb < SMALL_DISK {
@@ -92,6 +93,15 @@ pub fn assess(v: Vitals, swap_growth: u64, pause_below: i32) -> State {
 pub fn slow_first(now: State, lags: bool) -> State {
     let mild = now.health == Health::Danger && !lags && [KEEPS_SWAPPING, SWAP_GROWS].contains(&now.why);
     State { health: if mild { Health::Strained } else { now.health }, ..now }
+}
+
+/// Memory that is only tight must not hide that the Mac is warm: against heat every job is
+/// slowed, against tight memory only the big ones.
+pub fn heat_first(now: State, thermal: u64) -> State {
+    if thermal > 0 && now.health == Health::Strained {
+        return GETTING_WARM;
+    }
+    now
 }
 
 /// The only things worth interrupting a person for: the Mac is about to hang or
