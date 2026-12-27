@@ -33,3 +33,10 @@ jobs:
           echo "AHENO_TEST_FISH=$fish" >>"$GITHUB_ENV"
       # All at once is too much for this small machine: it stops answering.
       - run: cargo test --locked -- --test-threads 2
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked

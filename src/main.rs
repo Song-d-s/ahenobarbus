@@ -1,58 +1,99 @@
-#[cfg(not(target_os = "macos"))]
-compile_error!("ahenobarbus only supports macOS for now.");
+#[cfg(not(any(target_os = "macos", windows)))]
+compile_error!("ahenobarbus supports macOS and Windows only.");
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+fn main() {
+    windows::main();
+}
+
+#[cfg(target_os = "macos")]
 mod agents;
+#[cfg(target_os = "macos")]
 mod alert;
+#[cfg(target_os = "macos")]
 mod balance;
+#[cfg(target_os = "macos")]
 mod bars;
+#[cfg(target_os = "macos")]
 mod byhand;
+#[cfg(target_os = "macos")]
 mod check;
+#[cfg(target_os = "macos")]
 mod complete;
+#[cfg(target_os = "macos")]
 mod connect;
+#[cfg(target_os = "macos")]
 mod consent;
+#[cfg(target_os = "macos")]
 mod fair;
+#[cfg(target_os = "macos")]
 mod gpu;
+#[cfg(target_os = "macos")]
 mod guard;
+#[cfg(target_os = "macos")]
 mod handover;
+#[cfg(target_os = "macos")]
 mod help;
+#[cfg(target_os = "macos")]
 mod history;
+#[cfg(target_os = "macos")]
 mod jobs;
+#[cfg(target_os = "macos")]
 mod keeper;
+#[cfg(target_os = "macos")]
 mod lists;
+#[cfg(target_os = "macos")]
 mod login;
+#[cfg(target_os = "macos")]
 mod mac;
+#[cfg(target_os = "macos")]
 mod mode;
+#[cfg(target_os = "macos")]
 mod policy;
+#[cfg(target_os = "macos")]
 mod queue;
+#[cfg(target_os = "macos")]
 mod setup;
+#[cfg(target_os = "macos")]
 mod sizes;
+#[cfg(target_os = "macos")]
 mod turns;
+#[cfg(target_os = "macos")]
 mod ui;
+#[cfg(target_os = "macos")]
 mod update;
 
+#[cfg(target_os = "macos")]
 use std::{env, path::PathBuf, time::Duration};
 
+#[cfg(target_os = "macos")]
 pub fn home() -> PathBuf {
     env::var_os("AHENO_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".aheno"))
 }
 
+#[cfg(target_os = "macos")]
 pub fn is_queued(p: &mac::Proc) -> bool {
     p.name == "aheno" && mac::args(p.id.pid).get(1).is_some_and(|a| a == "run")
 }
 
+#[cfg(target_os = "macos")]
 fn fail(msg: &str) -> ! {
     eprintln!("aheno: {msg}");
     std::process::exit(2)
 }
 
 /// The result, or the end with the reason.
+#[cfg(target_os = "macos")]
 fn or_fail<T>(result: std::io::Result<T>) -> T {
     result.unwrap_or_else(|e| fail(&e.to_string()))
 }
 
 /// For commands whose only option is `--json`.
+#[cfg(target_os = "macos")]
 fn json(command: &str, rest: &[String]) -> bool {
     let mut json = false;
     if let Some(extra) = options(rest, &["--json"], &mut |_, _| json = true).first() {
@@ -62,6 +103,7 @@ fn json(command: &str, rest: &[String]) -> bool {
 }
 
 /// `--slots` and `--max-wait`, and what comes after them.
+#[cfg(target_os = "macos")]
 fn turns(rest: &[String], wait: u64) -> (usize, Duration, &[String]) {
     let (mut slots, mut wait) = (queue::default_slots(), wait);
     let left = options(rest, &["--slots", "--max-wait"], &mut |k, n| match k {
@@ -72,6 +114,7 @@ fn turns(rest: &[String], wait: u64) -> (usize, Duration, &[String]) {
 }
 
 /// Takes `--name <number>` options from the front; returns what is left.
+#[cfg(target_os = "macos")]
 fn options<'a>(mut a: &'a [String], known: &[&str], set: &mut dyn FnMut(&str, u64)) -> &'a [String] {
     while let Some(flag) = a.first().filter(|f| f.starts_with("--") && *f != "--") {
         if ["--enforce", "--watch", "--no-notify", "--json", "--agents-only", "--today", "--share"].contains(&flag.as_str())
@@ -92,6 +135,7 @@ fn options<'a>(mut a: &'a [String], known: &[&str], set: &mut dyn FnMut(&str, u6
 }
 
 /// `aheno apps`, `aheno apps allow Firefox`, `aheno apps forbid Firefox`
+#[cfg(target_os = "macos")]
 fn apps(rest: &[String]) {
     let mut allowed = guard::allowed_apps();
     let sizes = guard::app_sizes(&mac::processes());
@@ -148,6 +192,7 @@ fn apps(rest: &[String]) {
     );
 }
 
+#[cfg(target_os = "macos")]
 fn leftovers() {
     let table = mac::processes();
     let uid = unsafe { libc::getuid() };
@@ -199,6 +244,7 @@ fn leftovers() {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     let rest = a.get(1..).unwrap_or(&[]);

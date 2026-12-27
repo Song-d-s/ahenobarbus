@@ -29,6 +29,21 @@ brew install farilyaz/tap/aheno && aheno setup
 
 Then forget about it. It works in the background, starts at login, and uses less than 1% of one core. No account, no admin password, no kernel extension. It only goes online when you run `aheno update`, and `aheno uninstall` turns everything off.
 
+### Windows (experimental)
+
+You can queue commands by hand. From a checkout with Rust installed, run:
+
+```powershell
+cargo build --release --locked
+.\target\release\aheno.exe run cargo test
+```
+
+Start another build the same way in a second terminal and it waits until the first exits.
+To let two run at once, use `run --slots 2` in both terminals. Give the program name
+directly (for example, `npm.cmd` for an npm script). The queue works only while
+the wrapper is running. There is no background guard, automatic agent setup or
+memory check on Windows. The rest of this guide describes macOS.
+
 ## What it does
 
 Every agent starts its own builds, tests and scripts, and none of them knows about the others. ahenobarbus does, and takes the gentlest step that helps:
@@ -98,7 +113,7 @@ aheno update       # get the newest version
 
 That is one run each, on one Mac. [All tests, and what is not proven](docs/tests.md)
 
-**What it cannot do:** slowed jobs take longer, and it cannot help when your browser or another app uses all the memory. It is still early, and we cannot promise that it prevents every crash. On Intel Macs, which have no slower cores, busy jobs rest for a few seconds in between when it gets warm. macOS only.
+**What it cannot do:** slowed jobs take longer, and it cannot help when your browser or another app uses all the memory. It is still early, and we cannot promise that it prevents every crash. On Intel Macs, which have no slower cores, busy jobs rest for a few seconds in between when it gets warm.
 
 ## More
 
