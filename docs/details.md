@@ -2,7 +2,7 @@
 
 The short version is in the [README](../README.md). Every setting is in `aheno help options`.
 
-This page describes the Mac version, which does all of it. On Windows, commands can [take turns](#windows-experimental) so far, and nothing else.
+This page describes the Mac version, which does all of it. On Windows, commands can [take turns and wait for memory](#windows-experimental) so far, and nothing else.
 
 ## When it steps in
 
@@ -177,8 +177,13 @@ aheno run cargo test
 Start another build the same way in a second terminal and it waits until the first exits.
 To let two run at once, use `run --slots 2` in both terminals. Give the program name
 directly (for example, `npm.cmd` for an npm script). The queue works only while
-the wrapper is running. There is no background guard, automatic agent setup or
-memory check on Windows.
+the wrapper is running.
+
+With 15% or less of the memory free, the next job waits for up to 60 seconds. Change that with
+`--max-wait`. Agents can ask first with `aheno check`, or `aheno check --json`: the exit code is
+0 to go ahead and 75 to wait, as on a Mac. It only looks at memory, and says so.
+
+There is no background guard and no automatic agent setup on Windows yet.
 
 ## Pausing a job yourself
 
@@ -214,7 +219,7 @@ aheno install --no-notify     # stay silent
 - An agent may give up on a command that is held back past the agent's own time limit.
 - It cannot help when apps outside its reach, such as a browser, use all the memory.
 - It recognizes Claude Code, Codex, Cursor's CLI, Gemini CLI, OpenCode, Aider, Goose and Amp by process name. An agent that runs under another name is missed.
-- On Windows only [`aheno run`](#windows-experimental) works so far. There is no Linux version.
+- On Windows only [`aheno run` and `aheno check`](#windows-experimental) work so far. There is no Linux version.
 
 ## Develop
 

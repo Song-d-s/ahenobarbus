@@ -43,7 +43,8 @@ aheno run cargo test
 | Heavy commands take turns, with `aheno run` | ✓ | ✓ |
 | Agents' commands take turns by themselves | ✓ | not yet |
 | Works in the background against heat, full memory and lag | ✓ | not yet |
-| `aheno check`, the live dashboard and the log | ✓ | not yet |
+| Agents can ask if there is room, with `aheno check` | ✓ | memory only |
+| The live dashboard and the log | ✓ | not yet |
 
 [More about Windows](docs/details.md#windows-experimental). Want to help? [These parts are open](https://github.com/farilyaz/ahenobarbus/issues?q=is%3Aissue+is%3Aopen+label%3Awindows).
 
@@ -94,7 +95,7 @@ Your Mac then asks you for one click, because only a person should turn this on.
 
 ## Commands
 
-On a Mac you need none of these day to day. On Windows only `aheno run` works so far.
+On a Mac you need none of these day to day. On Windows only `aheno run` and `aheno check` work so far.
 
 ```sh
 aheno              # how your computer is doing, live

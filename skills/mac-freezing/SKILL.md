@@ -9,7 +9,7 @@ You only see this Mac while you run a command. Between your turns nobody watches
 
 ## 1. Check that it fits
 
-- `uname -s` must say `Darwin`. On Windows only `aheno run <command>` works so far, so that heavy commands take turns; these steps are for a Mac. There is no Linux version.
+- `uname -s` must say `Darwin`. On Windows only `aheno run <command>` and `aheno check` work so far, so that heavy commands take turns and wait for memory; these steps are for a Mac. There is no Linux version.
 - `command -v aheno` tells you if it is there already. If so, go to step 3.
 - Look at the cause first: `sysctl -n kern.memorystatus_level` is the percentage of memory that is free, and `ps -axo rss,pcpu,comm | sort -rn | head` lists the biggest programs. If one program alone uses most of the memory, closing or restarting that one is the fix. Say so instead.
 

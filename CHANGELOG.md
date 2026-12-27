@@ -8,7 +8,8 @@
 - When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent
 - An update no longer forgets how long jobs have to stay slowed to keep this Mac cool
 - `aheno setup` connects Cursor too, so its builds and tests wait for their turn. It follows Cursor's documentation, but nobody has tried it in a live Cursor session yet: please tell us in #43. By @jakeefr
-- `aheno run` works on Windows, as a first experiment: heavy commands take turns. Nothing there watches heat or memory yet, and it installs with `cargo install`. By @jakeefr
+- `aheno run` works on Windows, as a first experiment: heavy commands take turns. By @jakeefr. The next one also waits for up to a minute while memory is almost gone, and agents can ask `aheno check` if there is room. Nothing there looks at heat yet
+- Windows no longer needs Rust: every release now has an `aheno.exe`, and one line in PowerShell installs it, without admin rights
 
 ## 0.4.4
 
