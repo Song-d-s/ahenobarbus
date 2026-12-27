@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `aheno setup` now lets local Cursor builds and tests wait for tracked jobs before starting
 - Jobs stay slowed for as long as the Mac is warm. Before, aheno gave up after ten minutes and gave them full speed, which could overheat a Mac that was only warm
 - Many short commands in a row are slowed on a warm Mac too. Each one was too young to be noticed
 - When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent

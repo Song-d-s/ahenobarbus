@@ -28,9 +28,9 @@ pub const AGENTS: &str = "
   Do not kill or restart it.
 
   You only see this Mac while you run a command. `aheno setup` turns on a guard
-  that watches it all the time, and connects Claude Code and Codex. If this Mac
-  struggles, tell the person why and offer it. When they agree, run `aheno setup`:
-  a window on this Mac asks them for one click. Do not click it for them.
+  that watches it all the time, and connects Claude Code, Codex and Cursor. If
+  this Mac struggles, tell the person why and offer it. When they agree, run
+  `aheno setup`: a window on this Mac asks them for one click. Do not click it for them.
 
 ";
 
@@ -137,8 +137,13 @@ fn connect_all(hooks: &[PathBuf], notes: &[PathBuf]) -> io::Result<()> {
 fn names(files: &[&PathBuf]) -> String {
     let name = |f: &&PathBuf| {
         let f = f.to_string_lossy();
-        let known =
-            [("/.claude/", "Claude Code"), ("/.codex/", "Codex"), ("/.gemini/", "Gemini CLI"), ("/opencode/", "OpenCode")];
+        let known = [
+            ("/.claude/", "Claude Code"),
+            ("/.codex/", "Codex"),
+            ("/.cursor/", "Cursor"),
+            ("/.gemini/", "Gemini CLI"),
+            ("/opencode/", "OpenCode"),
+        ];
         known.iter().find(|(folder, _)| f.contains(folder)).map(|(_, name)| *name)
     };
     let all: Vec<_> = files.iter().filter_map(name).collect();
@@ -146,6 +151,11 @@ fn names(files: &[&PathBuf]) -> String {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => all.concat(),
     }
+}
+
+/// Only Codex wants a person to approve a new hook.
+fn asks_first(hooks: &[PathBuf]) -> bool {
+    hooks.iter().any(|f| f.ends_with(".codex/hooks.json"))
 }
 
 pub const ABOUT_GUARD: &str = "ahenobarbus then works in the background. When the Mac struggles while you use it, agents' jobs make room for your apps. Before it gets too hot or full, it slows or pauses the newest heavy jobs, and lets them go on afterwards. Nothing is ever killed.";
@@ -170,7 +180,7 @@ fn run_for_agent() -> io::Result<()> {
     if !who.is_empty() {
         println!("Connected: {who}. Their heavy commands take turns from the next session on.");
     }
-    if hooks.iter().any(|f| f.ends_with("hooks.json")) {
+    if asks_first(&hooks) {
         println!("Codex asks the person to approve this once: type /hooks in Codex.");
     }
     println!("They can look any time with: aheno. What it did: aheno log. Undo: aheno uninstall");
@@ -208,7 +218,7 @@ pub fn run() -> io::Result<()> {
     connect_all(&hooks, &notes)?;
     println!("\n  It is on. You can close this window and forget about it.");
     println!("  To see how your Mac is doing: aheno\n");
-    if hooks.iter().any(|f| f.ends_with("hooks.json")) {
+    if asks_first(&hooks) {
         println!("  Codex asks you to approve this once: type /hooks in Codex.\n");
     }
     Ok(())
@@ -227,6 +237,13 @@ mod tests {
             assert_eq!(without_note(&once), text);
         }
         assert_eq!(without_note(&with_note("no newline")), "no newline\n");
+    }
+    #[test]
+    fn cursor_is_named_and_not_mistaken_for_codex() {
+        let file = |folder: &str| PathBuf::from(format!("/me/{folder}/hooks.json"));
+        let (codex, cursor) = (file(".codex"), file(".cursor"));
+        assert_eq!(names(&[&codex, &cursor]), "Codex and Cursor");
+        assert!(asks_first(&[codex, cursor.clone()]) && !asks_first(&[cursor]));
     }
     #[test]
     fn text_around_the_note_is_kept() {

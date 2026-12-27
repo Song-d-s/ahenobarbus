@@ -25,7 +25,7 @@ If `brew` is missing, do not install Homebrew for this. Give the user this link,
 
     aheno setup
 
-Tell the user first that a window opens on their Mac and asks for one click, within 90 seconds. That click is theirs: never answer it for them. It turns protection on, also after a restart, and connects Claude Code and Codex. If they say not now, leave it and do not ask again.
+Tell the user first that a window opens on their Mac and asks for one click, within 90 seconds. That click is theirs: never answer it for them. It turns protection on, also after a restart, and connects Claude Code, Codex and Cursor. If they say not now, leave it and do not ask again.
 
 Check with `aheno status`. The last line says whether the guard is on.
 

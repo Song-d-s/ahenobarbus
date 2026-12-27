@@ -688,16 +688,43 @@ fn new_agent() {
     }
 }
 
+fn shell_command(input: &serde_json::Value) -> Option<&str> {
+    if input["hook_event_name"] == "beforeShellExecution" {
+        input["command"].as_str()
+    } else if input["tool_name"] == "Bash" && !input["cursor_version"].is_string() {
+        input["tool_input"]["command"].as_str()
+    } else {
+        None
+    }
+}
+
+fn cursor_reply(refusal: Option<&str>) -> serde_json::Value {
+    match refusal {
+        Some(why) => serde_json::json!({ "permission": "deny", "user_message": why, "agent_message": why }),
+        None => serde_json::json!({ "permission": "allow" }),
+    }
+}
+
 /// Whatever goes wrong here, the command still runs.
 pub fn hook(slots: usize, max: Duration) {
     let Ok(input) = serde_json::from_reader::<_, serde_json::Value>(io::stdin().lock()) else { return };
-    if ["Agent", "Task", "spawn_agent"].iter().any(|t| input["tool_name"] == *t) {
+    let cursor = input["hook_event_name"] == "beforeShellExecution";
+    if !cursor && ["Agent", "Task", "spawn_agent"].iter().any(|t| input["tool_name"] == *t) {
         return new_agent();
     }
-    let line = input["tool_input"]["command"].as_str().unwrap_or_default();
-    let Some(name) = heavy(line) else { return };
-    if input["tool_name"] != "Bash" || env::var_os("AHENO_JOB").is_some() {
-        return;
+    let refusal = check_command(&input, slots, max, cursor);
+    if cursor {
+        println!("{}", cursor_reply(refusal.as_deref()));
+    } else if let Some(why) = refusal {
+        deny(&why);
+    }
+}
+
+fn check_command(input: &serde_json::Value, slots: usize, max: Duration, cursor: bool) -> Option<String> {
+    let line = shell_command(input)?;
+    let name = heavy(line)?;
+    if env::var_os("AHENO_JOB").is_some() {
+        return None;
     }
     let since = Instant::now();
     let start = input["cwd"].as_str().map(PathBuf::from).or_else(|| env::current_dir().ok()).unwrap_or_default();
@@ -709,20 +736,44 @@ pub fn hook(slots: usize, max: Duration) {
         Ok(Turn::Go(Some(why))) => why,
         Ok(Turn::No(why)) => {
             guard::log(&format!("did not start {name} after {seconds} s: {why}"));
-            return deny(&format!("aheno did not start `{name}`: this Mac is in strict mode and had no room for {seconds} s, because {why}. Nothing is broken. Do something light, and try the same command again in a few minutes."));
+            return Some(format!("aheno did not start `{name}`: this Mac is in strict mode and had no room for {seconds} s, because {why}. Nothing is broken. Do something light, and try the same command again in a few minutes."));
         }
-        _ => return,
+        _ => return None,
     };
     guard::log(&format!("{name} waited {seconds} s, {why}"));
+    if cursor {
+        return None;
+    }
     let text =
         format!("aheno held `{name}` back for {seconds} s because {why}. This is normal, and the command itself is unchanged.");
     let out = serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "additionalContext": text } });
     println!("{out}");
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_shell_requests_and_decisions() {
+        use serde_json::json;
+        let input = json!({"hook_event_name":"beforeShellExecution","command":"cargo test","cwd":"/project","sandbox":false});
+        assert_eq!(shell_command(&input).and_then(heavy).as_deref(), Some("cargo test"));
+        assert_eq!(shell_command(&json!({"hook_event_name":"beforeMCPExecution","command":"make"})), None);
+        assert_eq!(shell_command(&json!({"hook_event_name":"beforeShellExecution","command":7})), None);
+        assert_eq!(cursor_reply(None), json!({"permission":"allow"}));
+        assert_eq!(cursor_reply(Some("full")), json!({"permission":"deny","user_message":"full","agent_message":"full"}));
+    }
+
+    #[test]
+    fn bash_requests_still_use_tool_input() {
+        let mut input = serde_json::json!({"tool_name":"Bash","tool_input":{"command":"make"}});
+        assert_eq!(shell_command(&input), Some("make"));
+        // Do not queue twice if Cursor also loads the Claude Code hook.
+        input["cursor_version"] = serde_json::json!("1.7.2");
+        assert_eq!(shell_command(&input), None);
+    }
 
     #[test]
     fn a_shell_that_only_waits_is_no_build() {

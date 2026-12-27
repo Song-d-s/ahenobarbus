@@ -36,7 +36,7 @@ Every agent starts its own builds, tests and scripts, and none of them knows abo
 | | When | What happens |
 | --- | --- | --- |
 | **Full&nbsp;speed** | Your Mac is fine | Nothing. Jobs may use all of the CPU |
-| **Wait** | Enough heavy jobs are running | Claude Code's and Codex's next build or test waits for its turn |
+| **Wait** | Enough heavy jobs are running | The next build or test of Claude Code, Codex or Cursor waits for its turn |
 | **Slow&nbsp;down** | It gets hot, memory gets tight, or your apps need room | Agents' jobs move to the slower, cooler cores, usually the newest first. On a hot Mac, jobs that still heat it, such as training on the graphics chip, rest for a few seconds in between |
 | **Pause** | Urgent: memory is almost gone, for example | The newest jobs stop for a moment, then continue where they were |
 
@@ -60,7 +60,7 @@ handling: aheno slowed 2 jobs. They continue by themselves, so do not kill or re
 
 "You" is the agent that asks, so it knows why its build is slow and does not start it again. The exit code is 0 to go ahead and 75 to wait, and `--json` gives the same to scripts.
 
-`aheno setup` connects Claude Code and Codex, so their heavy commands take turns by themselves. It gives Gemini CLI and OpenCode short instructions.
+`aheno setup` connects Claude Code, Codex and Cursor, so heavy commands can wait for room. [Cursor jobs may go uncounted after launch](docs/details.md#cursor). It gives Gemini CLI and OpenCode short instructions.
 
 **Your agent can install it too.** Tell it:
 
