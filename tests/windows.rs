@@ -77,6 +77,7 @@ fn reports_bad_options_and_missing_programs() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn check_answers_agents_and_a_job_waits_for_memory() {
     let dir = std::env::temp_dir().join(format!("aheno memory {}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -120,7 +121,13 @@ fn check_answers_agents_and_a_job_waits_for_memory() {
 /// What Windows really says.
 #[test]
 fn the_real_memory_is_a_percentage() {
-    let out = Command::new(BIN).args(["check", "--json"]).output().unwrap();
+    let mut check = Command::new(BIN);
+    check.env_remove("AHENO_TEST_FREE");
+    if !cfg!(debug_assertions) {
+        // Release builds must ignore the debug fixture, even if it cannot be read.
+        check.env("AHENO_TEST_FREE", "");
+    }
+    let out = check.args(["check", "--json"]).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let free = text.split("\"memory_free_percent\":").nth(1).and_then(|t| t.split(',').next()).unwrap();
     assert!((1..=100).contains(&free.parse::<u32>().unwrap()), "{text}");
