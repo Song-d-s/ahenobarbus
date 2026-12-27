@@ -119,11 +119,11 @@ The skill in `skills/mac-freezing` tells agents when to suggest this tool and ho
 
 ## Taking turns
 
-`aheno setup` adds a hook to Claude Code (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`). The agent then runs `aheno hook` before each shell command:
+`aheno setup` adds a hook to Claude Code (`~/.claude/settings.json`), Codex (`~/.codex/hooks.json`) and Cursor (`~/.cursor/hooks.json`). The agent then runs `aheno hook` before each shell command:
 
 - Light commands go straight through.
 - Builds, tests, linters, type checks and training scripts wait until there is room. The command itself is never changed, and your permission rules still apply.
-- Waiting does not use up the command's own time limit, and the agent is told why it waited.
+- Waiting does not use up the command's own time limit, and the agent is told why it waited. For Cursor, the wait reason appears in `aheno log`.
 - After 4 to 5 minutes the command starts anyway, and never at the same moment as another. If the hook ever fails, the command also just runs.
 
 A calm Mac runs one heavy job per 8 GB of memory or per 4 cores, whichever is more. A strained one runs one per 8 GB. While the Mac is calm and has CPU to spare, a job that uses about one core counts as half, and a paused or idle one not at all. Waiting commands show up in `aheno`.
@@ -133,6 +133,34 @@ A command that ran here before starts when the memory it usually needs is free. 
 Codex asks you to approve the hook once, with `/hooks`. Heavy commands are recognized by name, so an unusual build script is not held back at the start. Add its name to `~/.aheno/heavy`, one per line. The guard can slow or pause it either way. An agent it does not know goes into `~/.aheno/agents`.
 
 Waiting makes the whole batch take longer. `scripts/compare.py` measures both sides with six parallel jobs: on an 8 GB MacBook Air, peak memory fell from 817 to 143 MB, and the batch took 29 s instead of 14 s.
+
+### Cursor
+
+For local Cursor sessions, setup adds a [beforeShellExecution hook](https://cursor.com/docs/agent/hooks) to `~/.cursor/hooks.json`. A new file looks like this.
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [{ "command": "'/path/to/aheno' hook", "timeout": 330 }]
+  }
+}
+```
+
+Cursor sends JSON on standard input before running a shell command. This example omits unrelated fields.
+
+```json
+{ "hook_event_name": "beforeShellExecution", "command": "cargo test", "cwd": "/project", "sandbox": false }
+```
+
+The hook returns `{"permission":"allow"}` immediately for light commands or after a heavy command gets its turn. A strict-mode refusal looks like this.
+
+```json
+{ "permission": "deny", "user_message": "No room for cargo test", "agent_message": "No room for cargo test" }
+```
+
+The hook can wait for jobs aheno already tracks. The process tracker recognizes `cursor-agent`, so commands launched directly by the editor without that ancestor may go uncounted once running. Cloud agents do not read this local file.
+
 
 By default `aheno run` allows one heavy job at a time for every 8 GB of memory. Change it with `--slots`.
 

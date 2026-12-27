@@ -7,6 +7,7 @@
 - Many short commands in a row are slowed on a warm Mac too. Each one was too young to be noticed
 - When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent
 - An update no longer forgets how long jobs have to stay slowed to keep this Mac cool
+- `aheno setup` connects Cursor too, so its builds and tests wait for their turn. It follows Cursor's documentation, but nobody has tried it in a live Cursor session yet: please tell us in #43. By @jakeefr
 
 ## 0.4.4
 
