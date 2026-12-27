@@ -134,6 +134,8 @@ Codex asks you to approve the hook once, with `/hooks`. Heavy commands are recog
 
 Waiting makes the whole batch take longer. `scripts/compare.py` measures both sides with six parallel jobs: on an 8 GB MacBook Air, peak memory fell from 817 to 143 MB, and the batch took 29 s instead of 14 s.
 
+By default `aheno run` allows one heavy job at a time for every 8 GB of memory. Change it with `--slots`.
+
 ### Cursor
 
 For local Cursor sessions, setup adds a [beforeShellExecution hook](https://cursor.com/docs/agent/hooks) to `~/.cursor/hooks.json`. A new file looks like this.
@@ -161,8 +163,20 @@ The hook returns `{"permission":"allow"}` immediately for light commands or afte
 
 The hook can wait for jobs aheno already tracks. The process tracker recognizes `cursor-agent`, so commands launched directly by the editor without that ancestor may go uncounted once running. Cloud agents do not read this local file.
 
+## Windows (experimental)
 
-By default `aheno run` allows one heavy job at a time for every 8 GB of memory. Change it with `--slots`.
+You can queue commands by hand. From a checkout with Rust installed, run:
+
+```powershell
+cargo build --release --locked
+.\target\release\aheno.exe run cargo test
+```
+
+Start another build the same way in a second terminal and it waits until the first exits.
+To let two run at once, use `run --slots 2` in both terminals. Give the program name
+directly (for example, `npm.cmd` for an npm script). The queue works only while
+the wrapper is running. There is no background guard, automatic agent setup or
+memory check on Windows. Everything else on this page is about macOS.
 
 ## Pausing a job yourself
 
@@ -198,7 +212,7 @@ aheno install --no-notify     # stay silent
 - An agent may give up on a command that is held back past the agent's own time limit.
 - It cannot help when apps outside its reach, such as a browser, use all the memory.
 - It recognizes Claude Code, Codex, Cursor's CLI, Gemini CLI, OpenCode, Aider, Goose and Amp by process name. An agent that runs under another name is missed.
-- macOS only for now.
+- macOS only for now, except for `aheno run` on [Windows](#windows-experimental).
 
 ## Develop
 

@@ -29,6 +29,8 @@ brew install farilyaz/tap/aheno && aheno setup
 
 Then forget about it. It works in the background, starts at login, and uses less than 1% of one core. No account, no admin password, no kernel extension. It only goes online when you run `aheno update`, and `aheno uninstall` turns everything off.
 
+On Windows only `aheno run` works so far: [commands take turns](docs/details.md#windows-experimental), but nothing is cooled, slowed or paused.
+
 ## What it does
 
 Every agent starts its own builds, tests and scripts, and none of them knows about the others. ahenobarbus does, and takes the gentlest step that helps:
@@ -98,7 +100,7 @@ aheno update       # get the newest version
 
 That is one run each, on one Mac. [All tests, and what is not proven](docs/tests.md)
 
-**What it cannot do:** slowed jobs take longer, and it cannot help when your browser or another app uses all the memory. It is still early, and we cannot promise that it prevents every crash. On Intel Macs, which have no slower cores, busy jobs rest for a few seconds in between when it gets warm. macOS only.
+**What it cannot do:** slowed jobs take longer, and it cannot help when your browser or another app uses all the memory. It is still early, and we cannot promise that it prevents every crash. On Intel Macs, which have no slower cores, busy jobs rest for a few seconds in between when it gets warm.
 
 ## More
 

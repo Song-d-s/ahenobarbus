@@ -1,3 +1,5 @@
+#![cfg(target_os = "macos")]
+
 //! End-to-end checks using `sleep` as the "heavy" job and a made-up emergency.
 use std::{
     fs,
