@@ -27,6 +27,7 @@ fn heavy_jobs_take_turns() {
     let mut ready = String::new();
     BufReader::new(first.stdout.take().unwrap()).read_line(&mut ready).unwrap();
     assert_eq!(ready.trim(), "ready");
+    assert!(!dir.join("windows.log").exists());
 
     let other = run().args(["--slots", "2", "--", "cmd.exe", "/d", "/c", "echo %AHENO_JOB%"]).output().unwrap();
     assert!(other.status.success());
@@ -37,9 +38,34 @@ fn heavy_jobs_take_turns() {
     BufReader::new(next.stderr.take().unwrap()).read_line(&mut notice).unwrap();
     assert!(notice.starts_with("aheno: waiting"), "{notice}");
     assert!(next.try_wait().unwrap().is_none());
+    // Rotate a full log when the waiting command takes its turn.
+    fs::write(dir.join("windows.log"), "1  old wait\n".repeat(24_000)).unwrap();
     assert!(first.wait().unwrap().success());
     assert_eq!(next.wait().unwrap().code(), Some(23));
+    let history = fs::read_to_string(dir.join("windows.log")).unwrap();
+    assert!(history.contains(&format!("pid {}  waited", next.id())), "{history}");
+    assert!(history.contains("queue") && !history.contains("exit 23"));
+    assert!(!history.contains("old wait"));
+    assert!(dir.join("windows.previous.log").is_file());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_keeps_the_last_thirty_events_across_rotation() {
+    let dir = std::env::temp_dir().join(format!("aheno history {}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let previous = (1..=35).map(|n| format!("{n}  event {n}\n")).collect::<String>();
+    fs::write(dir.join("windows.previous.log"), previous).unwrap();
+    fs::write(dir.join("windows.log"), "36  event 36\npartial").unwrap();
+    let out = Command::new(BIN).env("AHENO_HOME", &dir).arg("log").output().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 30);
+    for (line, n) in lines.iter().zip((7..=36).rev()) {
+        assert!(line.ends_with(&format!("event {n}")), "{line}");
+    }
 }
 
 #[test]
@@ -83,6 +109,8 @@ fn check_answers_agents_and_a_job_waits_for_memory() {
     fs::write(dir.join("more"), "60").unwrap();
     fs::rename(dir.join("more"), &free).unwrap();
     assert_eq!(job.wait().unwrap().code(), Some(7));
+    let log = aheno(&["log"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&log.stdout).contains("low memory"));
     // Nobody waits forever.
     set("10");
     assert_eq!(aheno(&["run", "--max-wait", "0", "cmd.exe", "/d", "/c", "exit 8"]).status().unwrap().code(), Some(8));
