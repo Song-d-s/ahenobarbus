@@ -95,7 +95,7 @@ Your Mac then asks you for one click, because only a person should turn this on.
 
 ## Commands
 
-On a Mac you need none of these day to day. For Windows, see [manual runs and agent setup](docs/details.md#windows-experimental).
+On a Mac you need none of these day to day. For Windows, see [supported commands](docs/details.md#windows-experimental).
 
 ```sh
 aheno              # how your computer is doing, live
