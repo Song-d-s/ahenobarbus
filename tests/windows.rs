@@ -9,6 +9,67 @@ use std::{
 const BIN: &str = env!("CARGO_BIN_EXE_aheno");
 
 #[test]
+fn shell_hook_replies_follow_the_agent_format() {
+    use std::io::Write;
+    let dir = std::env::temp_dir().join(format!("aheno hook {}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let free = dir.join("free");
+    fs::write(&free, "85").unwrap();
+    for (payload, reply) in [
+        (r#"{"tool_name":"PowerShell","tool_input":{"command":"git status"}}"#, ""),
+        (r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#, ""),
+        (r#"{"hook_event_name":"beforeShellExecution","command":"git status"}"#, r#"{"permission":"allow"}"#),
+        ("not JSON", ""),
+    ] {
+        let mut child = Command::new(BIN)
+            .arg("hook")
+            .env_remove("AHENO_JOB")
+            .env("AHENO_HOME", &dir)
+            .env("AHENO_TEST_FREE", &free)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success());
+        assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), reply);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn build_hook_waits_for_a_manual_slot_without_running_the_command() {
+    use std::{io::Write, os::windows::fs::OpenOptionsExt, time::Duration};
+    let dir = std::env::temp_dir().join(format!("aheno blocked hook {}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("free"), "90").unwrap();
+    let slot = fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(dir.join("slot-0.lock")).unwrap();
+    let mut child = Command::new(BIN)
+        .arg("hook")
+        .current_dir(&dir)
+        .env_remove("AHENO_JOB")
+        .env("AHENO_HOME", &dir)
+        .env("AHENO_TEST_FREE", dir.join("free"))
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"tool_name":"PowerShell","tool_input":{"command":"cargo test; echo ran > marker"}}"#)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(child.try_wait().unwrap().is_none());
+    drop(slot);
+    assert!(child.wait().unwrap().success());
+    assert!(!dir.join("marker").exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn heavy_jobs_take_turns() {
     let dir = std::env::temp_dir().join(format!("aheno queue {}", std::process::id()));
     let run = || {
@@ -51,6 +112,7 @@ fn reports_bad_options_and_missing_programs() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 fn check_answers_agents_and_a_job_waits_for_memory() {
     let dir = std::env::temp_dir().join(format!("aheno memory {}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -92,7 +154,13 @@ fn check_answers_agents_and_a_job_waits_for_memory() {
 /// What Windows really says.
 #[test]
 fn the_real_memory_is_a_percentage() {
-    let out = Command::new(BIN).args(["check", "--json"]).output().unwrap();
+    let mut check = Command::new(BIN);
+    check.env_remove("AHENO_TEST_FREE");
+    if !cfg!(debug_assertions) {
+        // Release builds must ignore the debug fixture, even if it cannot be read.
+        check.env("AHENO_TEST_FREE", "");
+    }
+    let out = check.args(["check", "--json"]).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let free = text.split("\"memory_free_percent\":").nth(1).and_then(|t| t.split(',').next()).unwrap();
     assert!((1..=100).contains(&free.parse::<u32>().unwrap()), "{text}");
