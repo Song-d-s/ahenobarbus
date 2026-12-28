@@ -54,8 +54,10 @@ pub struct Proc {
     pub mem: u64,
     /// How much of it was compressed or moved to the disk, and has to come back.
     pub away: u64,
-    /// Total CPU time used so far, in nanoseconds.
+    /// Total CPU time used so far, in nanoseconds, with that of children that have ended.
     pub cpu_ns: u64,
+    /// The same without those children.
+    pub own_ns: u64,
 }
 
 /// What a program is and where it lives hardly ever changes, so the guard asks once in a while.
@@ -65,7 +67,8 @@ struct Known {
     since: Instant,
     path: Option<String>,
     args: Option<Vec<String>>,
-    usage: (u64, u64, u64),
+    by_agent: Option<bool>,
+    usage: (u64, u64, u64, u64),
     /// It hardly ran, so for this many looks its numbers are the same.
     resting: u8,
 }
@@ -95,7 +98,8 @@ fn refresh(all: &HashMap<i32, Proc>) {
                 since: Instant::now(),
                 path: None,
                 args: None,
-                usage: (p.mem, p.away, p.cpu_ns),
+                by_agent: None,
+                usage: (p.mem, p.away, p.cpu_ns, p.own_ns),
                 resting: 0,
             });
         }
@@ -110,7 +114,7 @@ fn known<T: Clone>(pid: i32, which: fn(&mut Known) -> &mut Option<T>, ask: fn(i3
 }
 
 /// Most programs do nothing most of the time, and then their numbers do not change.
-fn usage_of(pid: i32, start: u64) -> (u64, u64, u64) {
+fn usage_of(pid: i32, start: u64) -> (u64, u64, u64, u64) {
     KNOWN.with(|k| {
         let mut k = k.borrow_mut();
         let Some(was) = k.as_mut().and_then(|k| k.get_mut(&pid)).filter(|was| was.start == start) else { return usage(pid) };
@@ -357,7 +361,7 @@ pub fn id_of(pid: i32) -> Option<Id> {
     None
 }
 
-fn usage(pid: i32) -> (u64, u64, u64) {
+fn usage(pid: i32) -> (u64, u64, u64, u64) {
     static SCALE: OnceLock<(u64, u64)> = OnceLock::new();
     let (numer, denom) = *SCALE.get_or_init(|| {
         let mut t = Timebase { numer: 1, denom: 1 };
@@ -367,12 +371,14 @@ fn usage(pid: i32) -> (u64, u64, u64) {
     let mut r = mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     let rc = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, r.as_mut_ptr().cast()) };
     if rc != 0 {
-        return (0, 0, 0);
+        return (0, 0, 0, 0);
     }
     let r = unsafe { r.assume_init() };
     // Finished children count too, or a job made of many short commands looks idle.
-    let time = r.ri_user_time + r.ri_system_time + r.ri_child_user_time + r.ri_child_system_time;
-    (r.ri_phys_footprint, r.ri_phys_footprint.saturating_sub(r.ri_resident_size), time * numer / denom)
+    let own = r.ri_user_time + r.ri_system_time;
+    let all = own + r.ri_child_user_time + r.ri_child_system_time;
+    let away = r.ri_phys_footprint.saturating_sub(r.ri_resident_size);
+    (r.ri_phys_footprint, away, all * numer / denom, own * numer / denom)
 }
 
 /// Microseconds, on the same clock as the start of a process.
@@ -423,7 +429,7 @@ pub fn processes() -> HashMap<i32, Proc> {
             name = text(&b.pbi_comm);
         }
         // macOS does not tell this about programs of other users.
-        let (mem, away, cpu_ns) = if b.pbi_uid == me { usage_of(pid, start_of(&b)) } else { (0, 0, 0) };
+        let (mem, away, cpu_ns, own_ns) = if b.pbi_uid == me { usage_of(pid, start_of(&b)) } else { (0, 0, 0, 0) };
         out.insert(
             pid,
             Proc {
@@ -437,6 +443,7 @@ pub fn processes() -> HashMap<i32, Proc> {
                 mem,
                 away,
                 cpu_ns,
+                own_ns,
             },
         );
     }
@@ -497,18 +504,45 @@ pub fn args(pid: i32) -> Vec<String> {
 }
 
 fn ask_args(pid: i32) -> Vec<String> {
+    let (n, words) = started_with(pid);
+    words.split(|b| *b == 0).take(n).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+}
+
+/// Agents mark the commands they run, and whatever those start has the mark too, also
+/// when nothing else connects them any more. Only the names are looked at.
+pub fn started_by_agent(pid: i32) -> bool {
+    known(
+        pid,
+        |k| &mut k.by_agent,
+        |pid| {
+            let (n, words) = started_with(pid);
+            words.split(|b| *b == 0).skip(n).any(is_mark)
+        },
+    )
+}
+
+fn is_mark(word: &[u8]) -> bool {
+    const MARKS: &[&str] =
+        &["CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "GEMINI_CLI", "CURSOR_AGENT", "OPENCODE", "AI_AGENT"];
+    let mut parts = word.splitn(2, |b| *b == b'=');
+    let name = parts.next().unwrap_or_default();
+    parts.next().is_some_and(|value| !value.is_empty()) && MARKS.iter().any(|m| m.as_bytes() == name)
+}
+
+/// How many arguments a process has, and then those and its environment, each ending in a zero.
+fn started_with(pid: i32) -> (usize, Vec<u8>) {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut buf = vec![0u8; 256 * 1024];
     let mut len = buf.len();
     let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, ptr::null_mut(), 0) };
     if rc != 0 || len < 4 {
-        return vec![];
+        return (0, vec![]);
     }
     let argc = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]).max(0) as usize;
     let rest = &buf[4..len];
     let path_end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
     let args_at = rest[path_end..].iter().position(|b| *b != 0).map_or(rest.len(), |i| path_end + i);
-    rest[args_at..].split(|b| *b == 0).take(argc).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+    (argc, rest[args_at..].to_vec())
 }
 
 /// Full path of the program a process runs.
@@ -568,5 +602,12 @@ mod tests {
         refresh(&all);
         assert_eq!(known(me, |k| &mut k.path, |_| "fourth".into()), "fourth");
         assert_eq!(known(me, |k| &mut k.path, |_| "fifth".into()), "fifth");
+    }
+    #[test]
+    fn knows_the_marks_of_agents() {
+        assert!(is_mark(b"CLAUDECODE=1") && is_mark(b"CODEX_THREAD_ID=x"));
+        for word in ["CLAUDECODE=", "CLAUDECODE", "MY_CLAUDECODE=1", "PATH=/CLAUDECODE=1", ""] {
+            assert!(!is_mark(word.as_bytes()), "{word}");
+        }
     }
 }

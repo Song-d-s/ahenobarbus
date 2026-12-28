@@ -298,7 +298,7 @@ fn busiest_app(table: &Table, before: &HashMap<Id, u64>) -> Option<String> {
     let paths: Vec<_> = table.values().map(|p| (p, mac::path(p.id.pid))).collect();
     for (p, path) in &paths {
         if let (Some(app), Some(was)) = (agents::app_name(path), before.get(&p.id)) {
-            *used.entry(app).or_default() += p.cpu_ns.saturating_sub(*was);
+            *used.entry(app).or_default() += p.own_ns.saturating_sub(*was);
         }
     }
     used.into_iter().filter(|(_, ns)| *ns > 0).max_by_key(|(_, ns)| *ns).map(|(app, _)| agents::nice_name(app).into())
@@ -309,8 +309,8 @@ fn busiest_app(table: &Table, before: &HashMap<Id, u64>) -> Option<String> {
 fn busiest_program(table: &Table, before: &HashMap<Id, u64>, time: Duration) -> Option<(String, u64)> {
     let mut used: HashMap<&str, u64> = HashMap::new();
     for p in table.values() {
-        let was = before.get(&p.id).copied().unwrap_or(if age(p.id.start) <= time { 0 } else { p.cpu_ns });
-        *used.entry(&p.name).or_default() += p.cpu_ns.saturating_sub(was);
+        let was = before.get(&p.id).copied().unwrap_or(if age(p.id.start) <= time { 0 } else { p.own_ns });
+        *used.entry(&p.name).or_default() += p.own_ns.saturating_sub(was);
     }
     let (name, ns) = used.into_iter().max_by_key(|(name, ns)| (*ns, std::cmp::Reverse(*name)))?;
     Some((name.into(), ns * 100 / (time.as_nanos() as u64).max(1)))
@@ -323,8 +323,9 @@ fn hold() -> Option<u32> {
     std::fs::read_to_string(file).ok().filter(|_| fresh)?.trim().parse().ok()
 }
 
+/// Without what ended children used: whatever started them would seem to have done all of that just now.
 fn cpu_times(table: &Table) -> HashMap<Id, u64> {
-    table.values().map(|p| (p.id, p.cpu_ns)).collect()
+    table.values().map(|p| (p.id, p.own_ns)).collect()
 }
 
 pub fn gb(mem: u64) -> String {

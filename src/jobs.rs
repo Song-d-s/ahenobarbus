@@ -74,22 +74,29 @@ const SERVERS: &[&str] = &["server", "jupyter", "uvicorn", "gunicorn", "streamli
 
 /// Started and left behind: no terminal, no agent and no app above it. Agents do this
 /// with long jobs. macOS services (`services`) are looked after by someone else.
-fn is_unattended(p: &Proc, t: &Table, services: &Services, args: &dyn Fn(i32) -> Vec<String>) -> bool {
-    if p.tty || services.contains_key(&p.id.pid) || is(SHELLS, &p.name) || !is_dev_tool(p) || !is_work(p, args) {
+/// `marked`: was it an agent that started it? Without that, only developer tools count.
+fn is_unattended(
+    p: &Proc,
+    t: &Table,
+    services: &Services,
+    args: &dyn Fn(i32) -> Vec<String>,
+    marked: &dyn Fn(i32) -> bool,
+) -> bool {
+    let through = |p: &Proc| is(SHELLS, &p.name) || is(LAUNCHERS, &p.name.to_lowercase());
+    if p.tty || services.contains_key(&p.id.pid) || through(p) || is_agent(p) {
         return false;
     }
     let mut up = p.ppid;
     for _ in 0..64 {
         if up == 1 {
+            if !(is_dev_tool(p) || marked(p.id.pid)) || !is_work(p, args) {
+                return false;
+            }
             let line = args(p.id.pid).join(" ").to_lowercase();
             return !SERVERS.iter().any(|s| line.contains(s));
         }
         match t.get(&up) {
-            Some(q)
-                if !q.tty && !services.contains_key(&up) && (is(SHELLS, &q.name) || is(LAUNCHERS, &q.name.to_lowercase())) =>
-            {
-                up = q.ppid
-            }
+            Some(q) if !q.tty && !services.contains_key(&up) && through(q) => up = q.ppid,
             _ => return false,
         }
     }
@@ -194,7 +201,9 @@ pub type Services = HashMap<i32, String>;
 /// Everything we may hold back: agents' jobs and, with `locals`, yours after them.
 pub fn all(t: &Table, kids: &Kids, only: Option<i32>, with_locals: bool, services: &Services) -> Vec<Work> {
     let (me, uid) = (std::process::id() as i32, unsafe { libc::getuid() });
-    let mut work = find(t, kids, only, services, me, uid, &mac::args, &crate::is_queued);
+    // An app that an agent opened is yours to use.
+    let marked = |pid| mac::started_by_agent(pid) && agents::app_name(&mac::path(pid)).is_none();
+    let mut work = find(t, kids, only, services, me, uid, &mac::args, &crate::is_queued, &marked);
     if with_locals && only.is_none() {
         let allowed = crate::guard::allowed_apps();
         let may = |p: &Proc| {
@@ -218,6 +227,7 @@ fn find(
     uid: u32,
     args: &dyn Fn(i32) -> Vec<String>,
     queued: &dyn Fn(&Proc) -> bool,
+    marked: &dyn Fn(i32) -> bool,
 ) -> Vec<Work> {
     let mut roots = HashSet::new();
     let mut visit: Vec<(i32, bool, bool)> = vec![]; // pid, below a shell, below `aheno run`
@@ -257,7 +267,7 @@ fn find(
     let mut nobody = HashSet::new();
     if only.is_none() {
         nobody.extend(services.iter().filter(|(_, label)| is_agent_service(label)).map(|(pid, _)| *pid));
-        let left = |p: &&Proc| p.uid == uid && !roots.contains(&p.id.pid) && is_unattended(p, t, services, args);
+        let left = |p: &&Proc| p.uid == uid && !roots.contains(&p.id.pid) && is_unattended(p, t, services, args, marked);
         nobody.extend(t.values().filter(left).map(|p| p.id.pid));
         roots.extend(nobody.iter().copied().filter(|pid| t.get(pid).is_some_and(|p| !services.contains_key(&p.id.pid))));
     }
@@ -356,7 +366,7 @@ fn locals(
         if p.ppid == 1 {
             return allowed(p);
         }
-        if !candidate(p) || is_unattended(p, t, services, args) {
+        if !candidate(p) || is_unattended(p, t, services, args, &|_| false) {
             return false;
         }
         let (mut shell, mut at) = (false, t.get(&p.ppid));
@@ -396,6 +406,7 @@ mod tests {
                         away: 0,
                         mem: 10,
                         cpu_ns: 1,
+                        own_ns: 1,
                     },
                 )
             })
@@ -403,7 +414,7 @@ mod tests {
     }
     fn found(rows: &[(i32, i32, &str)], line: &'static str) -> Vec<i32> {
         let args = move |_| line.split(' ').map(String::from).collect();
-        find(&table(rows), &children(&table(rows)), None, &services(), 999, 1, &args, &|p| p.name == "aheno")
+        find(&table(rows), &children(&table(rows)), None, &services(), 999, 1, &args, &|p| p.name == "aheno", &|_| false)
             .iter()
             .map(|w| w.id.pid)
             .collect()
@@ -419,7 +430,7 @@ mod tests {
             let mut t = table(rows);
             t.values_mut().for_each(|p| p.tty = false);
             let args = move |_| line.split(' ').map(String::from).collect();
-            find(&t, &children(&t), None, &services(), 999, 1, &args, &|_| false)
+            find(&t, &children(&t), None, &services(), 999, 1, &args, &|_| false, &|_| line.contains("marked"))
                 .iter()
                 .map(|w| (w.id.pid, w.unattended))
                 .collect::<Vec<_>>()
@@ -429,6 +440,12 @@ mod tests {
         assert_eq!(look(&[(50, 1, "Python")], "python search.py"), [(50, true)]);
         assert_eq!(look(&[(2, 1, "claude"), (3, 2, "zsh"), (4, 3, "cargo")], ""), [(4, false)], "its agent waits for it");
         assert!(look(&[(4, 1, "Python")], "python -m http.server").is_empty());
+        // Home-made programs only if an agent started them, and then with all that they started.
+        let own = [(3, 1, "sh"), (4, 3, "hold"), (5, 4, "count")];
+        assert_eq!(look(&own, "marked"), [(4, true)]);
+        assert!(look(&own, "").is_empty(), "nobody knows whose it is");
+        assert!(look(&own, "marked server").is_empty());
+        assert!(look(&[(3, 1, "sh"), (4, 3, "postgres")], "marked").is_empty());
         assert!(look(&[(70, 1, "Python")], "python thing.py").is_empty(), "a service that you installed");
         assert!(look(&[(2, 1, "MyApp"), (4, 2, "Python")], "python helper.py").is_empty(), "belongs to an app");
         assert!(found(&[(4, 1, "Python")], "python sweep.py").is_empty(), "in a terminal window it is yours");
