@@ -13,12 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod agents;
+
 const HELP: &str = "
   aheno run [options] <command>        run a heavy command when it is its turn
     --slots <n>              heavy jobs allowed at once (default: one per 8 GB, at least one)
     --max-wait <seconds>     longest wait for memory to recover (default: 60)
   aheno check [--json]       for agents: is there room for heavy work?
                              the exit code is 0 to go ahead, 75 to wait
+  aheno jobs                 list agents and the processes they started
   aheno help                 this text
   aheno version              the version
   aheno log                  recent queue and memory waits
@@ -263,6 +266,7 @@ pub fn main() {
         ["version" | "--version" | "-V", extra, ..] => {
             fail(&format!("version takes nothing after it, but got {extra}. Try: aheno help"))
         }
+        ["jobs"] => agents::show().unwrap_or_else(|e| fail(&e.to_string())),
         ["check"] => exit(check(false)),
         ["check", "--json"] => exit(check(true)),
         ["check", other, ..] => fail(&format!("check does not know {other}. Try: aheno help")),
