@@ -363,6 +363,28 @@ fn a_job_on_the_graphics_chip_rests_in_between_while_the_mac_is_hot() {
     }
 }
 
+/// A short burst there can make a Mac warm before anything else is done about it.
+#[test]
+fn a_job_on_the_graphics_chip_rests_early_on_a_mac_that_gets_warm_easily() {
+    let mut lab = Lab::new("early", 30);
+    fs::write(lab.dir.join("budget"), "35").unwrap();
+    lab.guard(true);
+    // Alone it has full speed.
+    lab.set("1 80 0 0 5 99999 5 0 999 60");
+    for _ in 0..60 {
+        assert!(!lab.paused(1) && !lab.paused(2));
+        sleep(Duration::from_millis(50));
+    }
+    lab.set("1 80 0 0 30 99999 30 0 999 60");
+    wait_for("a rest", || lab.paused(1) && lab.paused(2));
+    let held = fs::read_to_string(lab.dir.join("held")).unwrap();
+    assert!(held.contains("graphics chip") && !held.contains("\"paused\":true"), "{held}");
+    wait_for("work", || !lab.paused(1) && !lab.paused(2));
+    wait_for("a rest", || lab.paused(1));
+    lab.signal_guard("KILL");
+    wait_for("work", || !lab.paused(1) && !lab.paused(2));
+}
+
 #[test]
 fn a_long_load_is_eased_before_it_gets_warm() {
     let mut lab = Lab::new("ease", 19);

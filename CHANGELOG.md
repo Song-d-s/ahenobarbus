@@ -8,6 +8,7 @@
 - Many short commands in a row are slowed on a warm Mac too. Each one was too young to be noticed
 - When the Mac stays warm for two minutes, `aheno log` names the program that uses the most CPU, also when it is part of macOS and not a job of an agent
 - Jobs that an agent started and then let go of are slowed too, whatever they are called. Before, aheno only knew such a job if it was a common tool like Python or cargo. Any other program ran at full speed, and kept one Mac warm for five minutes
+- On a Mac that gets warm easily, a job that works on the graphics chip rests for a few of every eight seconds already before it is warm, as long as the Mac has other work as well. On one Mac without a fan, most warm spells began during a burst of less than a minute there. Alone, such a job keeps its full speed
 - When aheno names the program or app that makes the heat, it is the right one. It used to count the CPU time of commands that had just ended for whatever had started them, so a shell could seem to use ten cores
 - An update no longer forgets how long jobs have to stay slowed to keep this Mac cool
 - `aheno setup` connects Cursor too, so its builds and tests wait for their turn. It follows Cursor's documentation, but nobody has tried it in a live Cursor session yet: please tell us in #43. By @jakeefr

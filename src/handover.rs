@@ -47,8 +47,8 @@ pub struct Slowed {
 pub struct Touched {
     pub held: HashMap<Id, Held>,
     pub slowed: HashMap<Id, Slowed>,
-    /// Slowed ones that rest for a few seconds right now, with all that was stopped for it.
-    pub rests: HashMap<Id, Vec<Id>>,
+    /// Those that rest for a few seconds right now, with their names and all that was stopped for it.
+    pub rests: HashMap<Id, (String, Vec<Id>)>,
 }
 
 fn file() -> PathBuf {
@@ -129,11 +129,17 @@ pub struct Now {
     pub seconds: u64,
 }
 
+const EARLY: &str = "it works on the graphics chip, so it rests for a few seconds in between before the Mac gets warm";
+
 /// Writes down what is held back and why, whenever that has changed. `last` is what it was.
 pub fn publish(t: &Touched, last: &mut Vec<(Id, bool, String)>) {
     let held = t.held.iter().map(|(id, h)| (*id, true, &h.name, &h.why, h.since));
     let slowed = t.slowed.iter().filter(|(id, _)| !t.held.contains_key(id));
-    let mut all: Vec<_> = held.chain(slowed.map(|(id, s)| (*id, false, &s.name, &s.why, s.since))).collect();
+    // Not on the slower cores, but others should not take it for paused either.
+    let (why, now) = (EARLY.to_string(), Instant::now());
+    let rests = t.rests.iter().filter(|(id, _)| !t.held.contains_key(id) && !t.slowed.contains_key(id));
+    let slowed = slowed.map(|(id, s)| (*id, false, &s.name, &s.why, s.since));
+    let mut all: Vec<_> = held.chain(slowed).chain(rests.map(|(id, r)| (*id, false, &r.0, &why, now))).collect();
     all.sort_by_key(|j| j.0.start);
     let new: Vec<_> = all.iter().map(|j| (j.0, j.1, j.3.clone())).collect();
     if new == *last {

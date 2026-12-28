@@ -216,7 +216,7 @@ impl Heaters {
     /// MB per second. Some is normal on a full Mac.
     const MEMORY: u64 = 600;
 
-    /// Only on a warm Mac. `percents`: what each job uses of a core.
+    /// Only on a warm Mac, or on one that gets warm easily. `percents`: what each job uses of a core.
     fn see(&mut self, work: &[Work], kids: &Kids, percents: &HashMap<Id, u64>, big: u64, tick: Duration) {
         self.jobs.retain(|_, (at, _)| at.elapsed() < tick * 60);
         for (id, _) in percents.iter().filter(|(_, p)| **p >= Self::CPU) {
@@ -352,7 +352,7 @@ pub fn run(o: Options) -> io::Result<()> {
     let mut updated = false;
     let result = watch(&o, tick, &mut keeper, &mut touched, &mut updated);
     // The next guard decides for itself who rests.
-    for (_, members) in touched.rests.drain() {
+    for (_, (_, members)) in touched.rests.drain() {
         let _ = wake(&members, &mut keeper);
     }
     if updated {
@@ -980,7 +980,7 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
                         steps += 1;
                         continue;
                     }
-                    if let Some(members) = t.rests.remove(&id) {
+                    if let Some((_, members)) = t.rests.remove(&id) {
                         wake(&members, keeper)?;
                     }
                     let members = pause(w, keeper)?;
@@ -1046,21 +1046,29 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
                 Action::Wait => (stuck, asked_help, steps) = (None, false, 0),
             }
         }
-        if heat.cooling() && o.enforce && !work.is_empty() {
+        // Before it is warm, only for the graphics chip.
+        let early = if heat.cooling() || strict { 1.0 } else { budget.graphics() };
+        if (heat.cooling() || early < 1.0) && o.enforce && !work.is_empty() {
             let big = if o.min_mb == 0 { 0 } else { (o.min_mb << 20).max(ram / 25) };
             heaters.see(&work, &kids, &percents, big, tick);
         }
         // All rest at the same time, so that the chip does too.
         let now_in_turn = began.elapsed().as_secs_f32() / (tick * TURN).as_secs_f32() % 1.0;
         let rests = |id: &Id| {
-            let heats = heaters.jobs.get(id).filter(|_| !strict && t.slowed.contains_key(id) && !t.held.contains_key(id));
-            heats.is_some_and(|(_, what)| now_in_turn >= heat.work(*what != Heats::Cpu || !mac::has_cool_cores()))
+            let heats = heaters.jobs.get(id).filter(|_| !strict && !t.held.contains_key(id));
+            heats.is_some_and(|(at, what)| {
+                if early < 1.0 {
+                    // Not for long after the burst.
+                    return *what == Heats::Graphics && at.elapsed() < tick * 12 && now_in_turn >= early;
+                }
+                t.slowed.contains_key(id) && now_in_turn >= heat.work(*what != Heats::Cpu || !mac::has_cool_cores())
+            })
         };
         let (sleepy, awake): (Vec<_>, Vec<_>) = work.iter().partition(|w| rests(&w.id));
         let over: Vec<Id> =
             t.rests.keys().filter(|id| awake.iter().any(|w| w.id == **id) || !ours(id) || !alive(id)).copied().collect();
         for id in over {
-            wake(&t.rests.remove(&id).expect("listed"), keeper)?;
+            wake(&t.rests.remove(&id).expect("listed").1, keeper)?;
         }
         for w in sleepy {
             if t.rests.contains_key(&w.id) || theirs.contains_key(&w.id) || w.stopped {
@@ -1069,17 +1077,19 @@ fn watch(o: &Options, tick: Duration, keeper: &mut Keeper, t: &mut Touched, upda
             if let Some(s) = t.slowed.get_mut(&w.id) {
                 s.why = "the Mac is warm, so it rests for a few seconds in between".into();
             }
+            t.rests.insert(w.id, (w.name.clone(), vec![]));
             // Others see from this that it is not paused.
             handover::publish(t, &mut published);
             let members = pause(w, keeper)?;
-            t.rests.insert(w.id, members);
+            t.rests.insert(w.id, (w.name.clone(), members));
             if rested.due(tick * 600) {
                 let what = match heaters.jobs.get(&w.id).map(|j| j.1) {
                     Some(Heats::Graphics) => "works on the graphics chip",
                     Some(Heats::Memory) => "keeps macOS busy making room in memory",
                     _ => "uses a lot of CPU",
                 };
-                say(&format!("cooling down: {} {what}, so it rests for a few seconds in between", w.name));
+                let when = if early < 1.0 { "staying cool" } else { "cooling down" };
+                say(&format!("{when}: {} {what}, so it rests for a few seconds in between", w.name));
             }
         }
         handover::publish(t, &mut published);

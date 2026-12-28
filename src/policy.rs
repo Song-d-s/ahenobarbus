@@ -401,6 +401,8 @@ impl Budget {
     const LEAST: f32 = 35.0;
     /// The gap between easing off and giving back, so it does not flip all the time.
     const GAP: f32 = 15.0;
+    /// A Mac with this limit or less gets warm easily.
+    const TENDER: f32 = 50.0;
 
     pub fn new(limit: f32) -> Self {
         Self { limit: limit.clamp(Self::LEAST, 100.0), recent: 0.0, warm: 0, cool: 0 }
@@ -429,6 +431,16 @@ impl Budget {
         }
         self.limit = self.limit.clamp(Self::LEAST, 100.0);
         self.limit != before
+    }
+    /// Which part of the time a job on the graphics chip may work on a cool Mac. All of it, unless
+    /// the Mac has shown that it gets warm easily, and is busy with other things as well. Such
+    /// jobs come in bursts, and one of less than a minute was enough to make it warm.
+    pub fn graphics(&self) -> f32 {
+        if self.limit <= Self::TENDER && self.recent > self.low() {
+            0.5
+        } else {
+            1.0
+        }
     }
     /// What to do about it, while nothing worse is going on.
     pub fn state(&self, easing: bool) -> Option<State> {
@@ -814,6 +826,18 @@ mod tests {
         h.see(1);
         assert_eq!(h.hold(), 960);
         assert_eq!(Heat::new(Some(7)).hold(), 60);
+    }
+    #[test]
+    fn the_graphics_chip_rests_early_only_on_a_busy_mac_that_gets_warm_easily() {
+        let after = |limit, fast| {
+            let mut b = Budget::new(limit);
+            (0..120).for_each(|_| _ = b.see(fast, 0));
+            b.graphics()
+        };
+        assert_eq!(after(35.0, 30), 0.5);
+        assert_eq!(after(35.0, 10), 1.0, "it is alone");
+        assert_eq!(after(75.0, 70), 1.0, "this Mac can take it");
+        assert_eq!(Budget::new(35.0).graphics(), 1.0, "nothing is known yet");
     }
     #[test]
     fn what_heats_on_rests_in_between() {
