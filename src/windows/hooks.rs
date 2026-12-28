@@ -1,6 +1,6 @@
 //! Opt in one agent at a time. A hook only waits. It never executes the
 //! command it reads or changes the agent's permission decision.
-use super::{free_percent, try_lock, TOO_LITTLE};
+use super::{free_percent, free_slot, slots_here, TOO_LITTLE};
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -271,9 +271,9 @@ pub fn hook() {
         return;
     };
     if env::var_os("AHENO_JOB").is_none() && line.as_str().is_some_and(heavy) {
-        let start = Instant::now();
+        let (start, slots) = (Instant::now(), slots_here());
         while start.elapsed() < Duration::from_secs(30)
-            && (free_percent().is_some_and(|n| n <= TOO_LITTLE) || matches!(try_lock("slot-0"), Ok(None)))
+            && (free_percent().is_some_and(|n| n <= TOO_LITTLE) || matches!(free_slot(slots), Ok(None)))
         {
             thread::sleep(Duration::from_millis(100));
         }

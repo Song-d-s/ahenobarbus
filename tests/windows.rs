@@ -45,7 +45,10 @@ fn build_hook_waits_for_a_manual_slot_without_running_the_command() {
     let dir = std::env::temp_dir().join(format!("aheno blocked hook {}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("free"), "90").unwrap();
-    let slot = fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(dir.join("slot-0.lock")).unwrap();
+    // More than any computer here has, so all are taken.
+    let hold =
+        |i| fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(dir.join(format!("slot-{i}.lock"))).unwrap();
+    let slots: Vec<_> = (0..64).map(hold).collect();
     let mut child = Command::new(BIN)
         .arg("hook")
         .current_dir(&dir)
@@ -63,7 +66,7 @@ fn build_hook_waits_for_a_manual_slot_without_running_the_command() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(300));
     assert!(child.try_wait().unwrap().is_none());
-    drop(slot);
+    drop(slots);
     assert!(child.wait().unwrap().success());
     assert!(!dir.join("marker").exists());
     fs::remove_dir_all(dir).unwrap();
@@ -216,4 +219,11 @@ fn finds_a_batch_file_on_path() {
     assert_eq!(out.status.code(), Some(19), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("got say \"hi\" now."), "{out:?}");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn status_only_looks() {
+    let out = Command::new(BIN).arg("status").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("AGENT"), "{out:?}");
 }

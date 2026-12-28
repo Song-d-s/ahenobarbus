@@ -1,4 +1,4 @@
-//! `aheno run` and `aheno check` on Windows: heavy commands take turns, and wait while
+//! What works on Windows: heavy commands take turns, by hand or through a hook, and wait while
 //! memory is short. A turn is a file opened without sharing, so Windows frees it even if
 //! we crash. Nothing here slows other jobs or looks at heat.
 use std::{
@@ -14,6 +14,8 @@ use std::{
 };
 
 mod agents;
+mod history;
+mod hooks;
 
 const HELP: &str = "
   aheno run [options] <command>        run a heavy command when it is its turn
@@ -21,13 +23,12 @@ const HELP: &str = "
     --max-wait <seconds>     longest wait for memory to recover (default: 60)
   aheno check [--json]       for agents: is there room for heavy work?
                              the exit code is 0 to go ahead, 75 to wait
-  aheno jobs                 list agents and the processes they started
+  aheno status               the agents at work, and the programs they started
+  aheno log                  who waited lately, and for how long
+  aheno setup <agent>        connect claude, codex or cursor, after you confirm it
+  aheno uninstall <agent>    remove this copy's hook for that agent
   aheno help                 this text
   aheno version              the version
-  aheno log                  recent queue and memory waits
-
-  aheno setup <agent>        connect claude, codex or cursor after confirmation
-  aheno uninstall <agent>    remove this copy's hook for that agent
 
   Example: aheno run --slots 2 cargo test
   On Windows only these commands work. Jobs take turns and wait for memory, but
@@ -35,11 +36,7 @@ const HELP: &str = "
 
 ";
 
-mod history;
-
 const ERROR_SHARING_VIOLATION: i32 = 32;
-
-mod hooks;
 
 /// Percent of memory free. The same limits as on a Mac.
 const TOO_LITTLE: u32 = 15;
@@ -83,8 +80,14 @@ fn memory() -> Option<Memory> {
     (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m)
 }
 
+/// One per 8 GB. Windows leaves out what the hardware keeps for itself, so a computer with
+/// 16 GB often says 15.7. Up to 1 GB may be missing.
 fn default_slots(bytes: u64) -> usize {
-    ((bytes >> 30) / 8).max(1) as usize
+    (((bytes >> 20) + 1024) / 8192).max(1) as usize
+}
+
+fn slots_here() -> usize {
+    memory().map_or(1, |m| default_slots(m.bytes[0]))
 }
 
 /// The answer for agents, the reason, what to do, and the exit code.
@@ -251,7 +254,7 @@ fn options(mut a: &[OsString]) -> (usize, Duration, &[OsString]) {
         }
         a = &a[2..];
     }
-    let slots = slots.unwrap_or_else(|| memory().map_or(1, |m| default_slots(m.bytes[0])));
+    let slots = slots.unwrap_or_else(slots_here);
     (slots, Duration::from_secs(max_wait), a)
 }
 
@@ -262,7 +265,7 @@ pub fn main() {
     match words[..] {
         []
         | ["help" | "--help" | "-h"]
-        | ["help", "run" | "check" | "log"]
+        | ["help", "run" | "check" | "log" | "status"]
         | ["log", "--help" | "-h"]
         | ["run", "--help" | "-h", ..] => print!("{HELP}"),
         ["log"] => history::log().unwrap_or_else(|e| fail(&e.to_string())),
@@ -271,7 +274,7 @@ pub fn main() {
         ["version" | "--version" | "-V", extra, ..] => {
             fail(&format!("version takes nothing after it, but got {extra}. Try: aheno help"))
         }
-        ["jobs"] => agents::show().unwrap_or_else(|e| fail(&e.to_string())),
+        ["status"] => agents::show().unwrap_or_else(|e| fail(&e.to_string())),
         ["check"] => exit(check(false)),
         ["check", "--json"] => exit(check(true)),
         ["check", other, ..] => fail(&format!("check does not know {other}. Try: aheno help")),
@@ -308,10 +311,11 @@ mod tests {
 
     #[test]
     fn one_slot_per_eight_gb_unless_overridden() {
-        for (gb, slots) in [(0, 1), (4, 1), (8, 1), (15, 1), (16, 2), (32, 4), (64, 8)] {
+        for (gb, slots) in [(0, 1), (4, 1), (8, 1), (12, 1), (16, 2), (24, 3), (32, 4), (64, 8)] {
             assert_eq!(default_slots(gb << 30), slots);
         }
-        assert_eq!(default_slots((16 << 30) - 1), 1);
+        assert_eq!(default_slots(15_700 << 20), 2, "16 GB, less what the hardware keeps");
+        assert_eq!(default_slots(14 << 30), 1);
         assert_eq!(options(&["--slots".into(), "3".into()]).0, 3);
         assert_eq!(options(&["--slots".into(), "0".into()]).0, 1);
     }

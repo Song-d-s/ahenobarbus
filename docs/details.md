@@ -2,7 +2,7 @@
 
 The short version is in the [README](../README.md). Every setting is in `aheno help options`.
 
-This page describes the Mac version, which does all of it. On Windows, commands can [take turns and wait for memory](#windows-experimental) so far, and nothing else.
+This page describes the Mac version, which does all of it. On Windows, commands can [take turns and wait for memory](#windows-experimental) so far, and nothing is slowed or paused.
 
 ## When it steps in
 
@@ -176,14 +176,16 @@ aheno run cargo test
 
 By default one job runs per 8 GB of physical memory, with at least one slot.
 Use `run --slots 1` in both terminals to make a second build wait for the first.
-To let two run at once, use `run --slots 2` in both terminals. Give the program name
-directly (for example, `npm.cmd` for an npm script). The queue works only while
+To let two run at once, use `run --slots 2` in both terminals. The queue works only while
 the wrapper is running. When there is no matching executable, aheno also checks
 PATH for extensions in PATHEXT, so `aheno run npm test` finds `npm.cmd`.
 
 Run `aheno log` to see the last 30 waits, newest first. Each entry gives the wrapper PID,
 the total wait and the last reason (queue or low memory). The log omits command names,
 paths and arguments. It keeps one previous file when it rotates at 256 KiB.
+
+`aheno status` lists the agents at work and the programs they started, with the CPU time and
+memory of each. It only looks. An agent that runs inside `node.exe` or `python.exe` may be missing.
 
 With 15% or less of the memory free, the next job waits for up to 60 seconds. Change that with
 `--max-wait`. Agents can ask first with `aheno check`, or `aheno check --json`: the exit code is
@@ -194,7 +196,7 @@ To check before builds and tests, run `aheno setup claude`, `aheno setup codex` 
 Review the hook in `/hooks` in Claude Code or Codex. It applies across projects.
 Use `aheno uninstall codex` (or the other agent name) before moving aheno.exe.
 
-The hook waits up to 30 seconds while memory is low or the first manual slot is
+The hook waits up to 30 seconds while memory is low or every slot of `aheno run` is
 busy. It recognizes common builds in cmd and PowerShell, but can miss scripts
 and aliases. Hooks do not reserve slots. For strict ordering use `aheno run --slots 1`
 for both jobs. There is no background guard on Windows yet.
@@ -233,7 +235,7 @@ aheno install --no-notify     # stay silent
 - An agent may give up on a command that is held back past the agent's own time limit.
 - It cannot help when apps outside its reach, such as a browser, use all the memory.
 - It recognizes Claude Code, Codex, Cursor's CLI, Gemini CLI, OpenCode, Aider, Goose and Amp by process name. An agent that runs under another name is missed.
-- On Windows only [`aheno run` and `aheno check`](#windows-experimental) work so far. There is no Linux version.
+- On Windows only [part of this](#windows-experimental) works so far, and nothing runs in the background. There is no Linux version.
 
 ## Develop
 
