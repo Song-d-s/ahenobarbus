@@ -15,7 +15,7 @@ use std::{
 
 const HELP: &str = "
   aheno run [options] <command>        run a heavy command when it is its turn
-    --slots <n>              heavy jobs allowed at once (default: 1)
+    --slots <n>              heavy jobs allowed at once (default: one per 8 GB, at least one)
     --max-wait <seconds>     longest wait for memory to recover (default: 60)
   aheno check [--json]       for agents: is there room for heavy work?
                              the exit code is 0 to go ahead, 75 to wait
@@ -64,8 +64,16 @@ fn free_percent() -> Option<u32> {
     if let Some(made_up) = env::var("AHENO_TEST_FREE").ok().filter(|_| cfg!(debug_assertions)) {
         return fs::read_to_string(made_up).ok()?.trim().parse().ok();
     }
+    memory().map(|m| 100 - m.percent_used.min(100))
+}
+
+fn memory() -> Option<Memory> {
     let mut m = Memory { size: std::mem::size_of::<Memory>() as u32, ..Memory::default() };
-    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then(|| 100 - m.percent_used.min(100))
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m)
+}
+
+fn default_slots(bytes: u64) -> usize {
+    ((bytes >> 30) / 8).max(1) as usize
 }
 
 /// The answer for agents, the reason, what to do, and the exit code.
@@ -209,7 +217,7 @@ fn run(slots: usize, max_wait: Duration, cmd: &[OsString]) -> io::Result<i32> {
 /// Takes the options of `run` from the front; returns the slots, the longest wait for memory
 /// and the command.
 fn options(mut a: &[OsString]) -> (usize, Duration, &[OsString]) {
-    let (mut slots, mut max_wait) = (1, 60);
+    let (mut slots, mut max_wait) = (None, 60);
     while let Some(flag) = a.first().map(|f| f.to_string_lossy()).filter(|f| f.starts_with("--")) {
         if flag == "--" {
             a = &a[1..];
@@ -220,12 +228,13 @@ fn options(mut a: &[OsString]) -> (usize, Duration, &[OsString]) {
         }
         let Some(n) = a.get(1).and_then(|v| v.to_str()?.parse::<u64>().ok()) else { fail(&format!("{flag} needs a number")) };
         if flag == "--slots" {
-            slots = usize::try_from(n.max(1)).unwrap_or_else(|_| fail("--slots is too large"));
+            slots = Some(usize::try_from(n.max(1)).unwrap_or_else(|_| fail("--slots is too large")));
         } else {
             max_wait = n;
         }
         a = &a[2..];
     }
+    let slots = slots.unwrap_or_else(|| memory().map_or(1, |m| default_slots(m.bytes[0])));
     (slots, Duration::from_secs(max_wait), a)
 }
 
@@ -252,5 +261,30 @@ pub fn main() {
         ["help" | "--help" | "-h", other, ..] | [other, ..] => {
             fail(&format!("{other} is not supported on Windows. Only aheno run and aheno check are. Try: aheno help"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_an_override_run_uses_total_physical_memory() {
+        let total = memory().unwrap().bytes[0];
+        assert!(total > 0);
+        let args = [OsString::from("cargo"), OsString::from("test")];
+        let (slots, _, command) = options(&args);
+        assert_eq!(slots, default_slots(total));
+        assert_eq!(command, args);
+    }
+
+    #[test]
+    fn one_slot_per_eight_gb_unless_overridden() {
+        for (gb, slots) in [(0, 1), (4, 1), (8, 1), (15, 1), (16, 2), (32, 4), (64, 8)] {
+            assert_eq!(default_slots(gb << 30), slots);
+        }
+        assert_eq!(default_slots((16 << 30) - 1), 1);
+        assert_eq!(options(&["--slots".into(), "3".into()]).0, 3);
+        assert_eq!(options(&["--slots".into(), "0".into()]).0, 1);
     }
 }
