@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.5
+
+In short: a Mac without a fan stays much cooler while agents work, and Windows gets a real download. To get it: `aheno update`, or `brew upgrade aheno`.
+
+- Less heat, measured on one MacBook Air without a fan: in the busy hours from 22:00 to 3:00 it was warm 3% of the time and never overheated. The two nights before, with older versions, it was warm 19% and 16% of the time, and overheated 3% and 5%. The jobs were not the same each night, so take it as a good sign and not as proof
 
 - Jobs are eased earlier on a Mac that gets warm easily. A Mac without a fan got warm after minutes with only 30 to 45% of its fast cores busy, but aheno waited for 60%. Now it can learn to start at 35%. It also does this while memory is tight, and for as long as the load lasts; before, jobs got full speed back after 90 seconds even then. One steady job on one core still has full speed
 - A warm Mac slows all heavy jobs at once. When one job was slowed already, or memory was tight, aheno could miss the others, and they went on at full speed until the Mac was too hot
@@ -15,6 +19,7 @@
 - `aheno run` works on Windows, as a first experiment: heavy commands take turns. By @jakeefr. The next one also waits for up to a minute while memory is almost gone, and agents can ask `aheno check` if there is room. Nothing there looks at heat yet
 - Much more on Windows, all by @jakeefr: `aheno setup claude`, `codex` or `cursor` lets their builds and tests wait up to 30 seconds for room, after you confirm it. `aheno status` lists the agents and what they started, and `aheno log` who waited and for how long. `aheno run npm test` finds `npm.cmd` by itself, and one job runs per 8 GB of memory instead of always one
 - Windows no longer needs Rust: every release now has an `aheno.exe`, and one line in PowerShell installs it, without admin rights
+- The number of downloads on aheno.xyz is right again. Since 0.4.4 the installer gets the program from there, and GitHub counts only its own downloads. The installer now also fetches one line of text from GitHub, which counts it. The program itself still only goes online for `aheno update`
 
 ## 0.4.4
 

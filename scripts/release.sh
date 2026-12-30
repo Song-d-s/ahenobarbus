@@ -27,7 +27,9 @@ AHENO_FROM="file://$temp" AHENO_DIR="$temp/bin" sh install.sh </dev/null | cat
 [ "$("$temp/bin/aheno" --version)" = "aheno $version" ] || stop "the installed program has another version"
 
 awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md >"$temp/notes.md"
-gh release create "v$version" dist/*.tar.xz dist/*.exe dist/*.sha256 install.sh install.ps1 \
+# The installers fetch this one after a download from the website, so that GitHub counts those too.
+echo "Fetched once per install from aheno.xyz, so the number of downloads includes those." >"$temp/from-aheno.xyz.txt"
+gh release create "v$version" "$temp/from-aheno.xyz.txt" dist/*.tar.xz dist/*.exe dist/*.sha256 install.sh install.ps1 \
     --repo farilyaz/ahenobarbus --target "$(git rev-parse HEAD)" --title "v$version" --notes-file "$temp/notes.md"
 # The website hands out the same files, which is faster. Its repository is next to this one.
 site=${AHENO_SITE:-../site}

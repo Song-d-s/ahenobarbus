@@ -15,11 +15,15 @@ main() {
 
     echo "Downloading aheno for $chip..."
     file="aheno-$chip.tar.xz"
+    github=https://github.com/farilyaz/ahenobarbus/releases/latest/download
     # Our own site is faster. GitHub has the same files, in case the site does not answer.
     if [ -n "${AHENO_FROM:-}" ]; then
         get "$AHENO_FROM"
+    elif get https://www.aheno.xyz/dl 2>/dev/null; then
+        # GitHub counts how often a file is fetched, and nothing else counts these downloads.
+        curl -fsSL --max-time 20 -o /dev/null "$github/from-aheno.xyz.txt" >/dev/null 2>&1 &
     else
-        get https://www.aheno.xyz/dl 2>/dev/null || get https://github.com/farilyaz/ahenobarbus/releases/latest/download
+        get "$github"
     fi || fail "could not download it. Nothing was installed."
     (cd "$temp" && shasum -a 256 -c "$file.sha256" >/dev/null 2>&1) || fail "the download is damaged. Nothing was installed."
     tar xf "$temp/$file" -C "$temp"

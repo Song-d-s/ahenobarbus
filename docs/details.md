@@ -167,10 +167,10 @@ The hook can wait for jobs aheno already tracks. The process tracker recognizes 
 
 ## Windows (experimental)
 
-You can queue commands by hand. With [Rust](https://rustup.rs) installed, run:
+Install it in PowerShell, without admin rights, and queue commands by hand:
 
 ```powershell
-cargo install --locked --git https://github.com/farilyaz/ahenobarbus
+irm https://aheno.xyz/install.ps1 | iex
 aheno run cargo test
 ```
 

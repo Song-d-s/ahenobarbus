@@ -31,10 +31,10 @@ brew install farilyaz/tap/aheno && aheno setup
 
 Then forget about it: it works in the background, starts at login, and uses less than 1% of one core. No account, no admin password, no kernel extension. It only goes online when you run `aheno update`, and `aheno uninstall` turns everything off.
 
-**Windows** (experimental, needs [Rust](https://rustup.rs))
+**Windows** (experimental), in PowerShell
 
 ```powershell
-cargo install --locked --git https://github.com/farilyaz/ahenobarbus
+irm https://aheno.xyz/install.ps1 | iex
 aheno run cargo test
 ```
 

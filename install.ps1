@@ -5,8 +5,9 @@ function Install-Aheno {
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
     # Our own site is faster. GitHub has the same files, in case the site does not answer.
+    $github = 'https://github.com/farilyaz/ahenobarbus/releases/latest/download'
     $places = if ($env:AHENO_FROM) { @($env:AHENO_FROM) } else {
-        @('https://www.aheno.xyz/dl', 'https://github.com/farilyaz/ahenobarbus/releases/latest/download')
+        @('https://www.aheno.xyz/dl', $github)
     }
     $folder = if ($env:AHENO_DIR) { $env:AHENO_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\aheno' }
     $file = 'aheno-windows-x86_64.exe'
@@ -50,6 +51,10 @@ function Install-Aheno {
             }
             $key.Close()
             if (($env:Path -split ';') -notcontains $folder) { $env:Path += ";$folder" }
+        }
+        if ($from -like '*aheno.xyz*') {
+            # GitHub counts how often a file is fetched, and nothing else counts these downloads.
+            try { Invoke-WebRequest "$github/from-aheno.xyz.txt" -OutFile "$temp\count" -UseBasicParsing -TimeoutSec 5 } catch { }
         }
         Write-Host 'Start something heavy with: aheno run <command>'
     } finally {
