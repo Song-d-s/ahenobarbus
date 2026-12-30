@@ -21,7 +21,7 @@ main() {
         get "$AHENO_FROM"
     elif get https://www.aheno.xyz/dl 2>/dev/null; then
         # GitHub counts how often a file is fetched, and nothing else counts these downloads.
-        curl -fsSL --max-time 20 -o /dev/null "$github/from-aheno.xyz.txt" >/dev/null 2>&1 &
+        curl -fsSL --retry 3 --connect-timeout 4 --max-time 120 -o /dev/null "$github/from-aheno.xyz.txt" >/dev/null 2>&1 &
     else
         get "$github"
     fi || fail "could not download it. Nothing was installed."

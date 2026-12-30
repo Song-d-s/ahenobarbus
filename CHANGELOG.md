@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Installs from aheno.xyz are also counted when GitHub answers slowly. It happens in the background, so nobody waits for it
+
 ## 0.4.5
 
 In short: a Mac without a fan stays much cooler while agents work, and Windows gets a real download. To get it: `aheno update`, or `brew upgrade aheno`.
